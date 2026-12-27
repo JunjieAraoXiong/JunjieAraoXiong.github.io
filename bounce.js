@@ -36,11 +36,11 @@
   // text-wrap balancing and link underlines are exactly as before release.
   function wrapWords() {
     const walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT, {
-      // Skip flex/grid parents (the header, nav, booking button): wrapping their
+      // Skip flex/grid parents (the header and nav): wrapping their
       // text would collapse the spaces between words.
       acceptNode: n => {
         const parent = n.parentElement;
-        if (!n.nodeValue.trim() || parent.closest('script, style, svg, .topbar, .site-footer, .booking')) return NodeFilter.FILTER_REJECT;
+        if (!n.nodeValue.trim() || parent.closest('script, style, svg, .topbar, .site-footer')) return NodeFilter.FILTER_REJECT;
         const display = getComputedStyle(parent).display;
         return /flex|grid/.test(display) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
       },

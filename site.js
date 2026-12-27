@@ -1,3 +1,11 @@
+// Keep old bookmarks working and show the clean URL without reloading.
+(() => {
+  const canonical = document.querySelector('link[rel="canonical"]');
+  if (!canonical || !location.pathname.endsWith('.html') || location.protocol === 'file:') return;
+  const { pathname } = new URL(canonical.href);
+  history.replaceState(history.state, '', pathname + location.search + location.hash);
+})();
+
 // Clicking the email icon copies the address and says so quietly.
 // Falls back to the normal mailto link if the clipboard is unavailable.
 (() => {

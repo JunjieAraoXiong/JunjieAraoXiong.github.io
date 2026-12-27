@@ -13,8 +13,11 @@ The browser selects `media/sisyphus-paper-720p.mp4` for viewports below 768 px a
 
 ## Local preview
 
+Use Jekyll to preview clean links like `/about` and `/classes`. Jekyll builds the HTML files and sitemap, and both its preview server and GitHub Pages serve those files without the `.html` suffix.
+
 ```sh
-python3 -m http.server 8755
+bundle install
+bundle exec jekyll serve --port 8755
 # then open http://localhost:8755/
 ```
 

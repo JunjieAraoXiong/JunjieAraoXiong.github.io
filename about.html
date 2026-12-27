@@ -1,9 +1,12 @@
+---
+permalink: /about
+---
 <!DOCTYPE HTML>
 <html lang="en">
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.youtube.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://calendar.google.com; connect-src 'self' https://cloudflareinsights.com; object-src 'none'; base-uri 'self'; form-action 'none'; upgrade-insecure-requests">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.youtube.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; frame-src https://www.youtube-nocookie.com https://www.youtube.com; connect-src 'self' https://cloudflareinsights.com; object-src 'none'; base-uri 'self'; form-action 'none'; upgrade-insecure-requests">
     <meta name="referrer" content="strict-origin-when-cross-origin">
     <!-- "author" and "description" are for search engines / link previews.
          "description" is the blurb that can show up in Google results. -->
@@ -12,18 +15,18 @@
     <!-- <title> = the text shown on the browser tab. -->
     <title>About · Junjie Xiong</title>
     <!-- This line loads all the styling (fonts, colors, layout). Leave it. -->
-    <link rel="stylesheet" type="text/css" href="stylesheet.css?v=20">
+    <link rel="stylesheet" type="text/css" href="stylesheet.css?v=21">
 
     <link rel="preload" href="fonts/ebgaramond-400.woff2" as="font" type="font/woff2" crossorigin>
     <!-- Favicon: the small icon shown on the browser tab. -->
     <link rel="icon" href="favicon.png" type="image/png">
     <!-- Canonical: the official address of this page (helps Google). -->
-    <link rel="canonical" href="https://junjiearaoxiong.github.io/about.html">
+    <link rel="canonical" href="{{ page.url | absolute_url }}">
     <!-- Open Graph + Twitter: control how the link looks when shared in
          iMessage / Slack / LinkedIn / X (title, blurb, photo). -->
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="Junjie Xiong">
-    <meta property="og:url" content="https://junjiearaoxiong.github.io/about.html">
+    <meta property="og:url" content="{{ page.url | absolute_url }}">
     <meta property="og:title" content="Junjie Xiong">
     <meta property="og:description" content="UC Berkeley CS + Maths student working on reinforcement learning for language models and agents.">
     <meta property="og:image" content="https://junjiearaoxiong.github.io/images/og-card.jpg?v=4">
@@ -56,10 +59,10 @@
       <!-- TOP BAR: your name (left) links home; page links on the right.
            Keep this identical on every page (projects/classes/blog). -->
       <header class="topbar">
-        <a class="brand" href="index.html">Junjie Xiong</a>
+        <a class="brand" href="/">Junjie Xiong</a>
         <nav class="topnav" aria-label="Main navigation">
-          <a href="about.html" aria-current="page">About</a>
-          <a href="classes.html">Notes</a>
+          <a href="/about" aria-current="page">About</a>
+          <a href="/classes">Notes</a>
           <a href="https://jaraxiong.substack.com">Blog</a>
         </nav>
       </header>
@@ -95,17 +98,7 @@
             world, and I am an <a href="https://www.goodreads.com/jaraxiong">avid reader</a>. I also enjoy staying active through
             swimming, long-distance running, and racket sports like tennis, squash, and pickleball.
           </p>
-          <div class="booking">
-            <a class="booking-button" href="https://calendar.google.com/calendar/u/0/appointments/schedules/AcZssZ0hemlKWA5RV6NTSEnQb1QsIstkVHGdphK5uVpNm4v_qwpuFbbecWndGT-TyEWS_tWH6-xf9TfY" aria-controls="booking-panel" aria-expanded="false">
-              <span>Book a 15-minute chat</span><span class="booking-arrow" aria-hidden="true">&rarr;</span>
-            </a>
-            <div class="booking-panel" id="booking-panel" hidden>
-              <div class="booking-inner">
-                <div class="booking-frame" data-src="https://calendar.google.com/calendar/appointments/schedules/AcZssZ0hemlKWA5RV6NTSEnQb1QsIstkVHGdphK5uVpNm4v_qwpuFbbecWndGT-TyEWS_tWH6-xf9TfY?gv=true"></div>
-                <a class="booking-fallback" href="https://calendar.google.com/calendar/u/0/appointments/schedules/AcZssZ0hemlKWA5RV6NTSEnQb1QsIstkVHGdphK5uVpNm4v_qwpuFbbecWndGT-TyEWS_tWH6-xf9TfY" target="_blank" rel="noopener noreferrer">Open in Google Calendar</a>
-              </div>
-            </div>
-          </div>
+          <p>Email me at <a href="mailto:junjiexiong@berkeley.edu">junjiexiong@berkeley.edu</a>.</p>
         </div>
       </section>
 
@@ -288,33 +281,8 @@
         </span>
       </footer>
     </main>
-    <script>
-      // Booking opens inline; Google Calendar loads only when first opened.
-      (() => {
-        const link = document.querySelector('.booking-button');
-        const panel = document.getElementById('booking-panel');
-        const frame = panel && panel.querySelector('.booking-frame');
-        if (!link || !panel || !frame) return;
-        link.addEventListener('click', (event) => {
-          event.preventDefault();
-          const open = link.getAttribute('aria-expanded') !== 'true';
-          if (open && !frame.firstChild) {
-            const iframe = document.createElement('iframe');
-            iframe.src = frame.dataset.src;
-            iframe.title = 'Book a 15-minute chat with Junjie Xiong';
-            iframe.loading = 'lazy';
-            frame.appendChild(iframe);
-          }
-          panel.hidden = false;
-          void panel.offsetHeight; // flush the closed state so opening transitions too
-          link.setAttribute('aria-expanded', String(open));
-          panel.classList.toggle('is-open', open);
-          if (!open) setTimeout(() => { if (link.getAttribute('aria-expanded') !== 'true') panel.hidden = true; }, 450);
-        });
-      })();
-    </script>
-    <script src="site.js?v=1" defer></script>
-    <script src="bounce.js?v=9" defer></script>
+    <script src="site.js?v=2" defer></script>
+    <script src="bounce.js?v=10" defer></script>
     <!-- Cloudflare Web Analytics --><script defer src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "7baadfe13e8945a28573f8ceda32b6dd"}'></script><!-- End Cloudflare Web Analytics -->
   </body>
 </html>
