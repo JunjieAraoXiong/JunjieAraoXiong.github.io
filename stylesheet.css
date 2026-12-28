@@ -630,10 +630,22 @@ img.project-thumb {
   margin: 0 0 8px;
   text-align: left;
 }
-.notes-page .page-lede { margin: 0; color: var(--muted); }
 .notes-page .course { border-color: var(--border); }
 .notes-page .course-links,
 .notes-page .course-term { color: var(--muted); }
+.notes-page summary {
+  cursor: pointer;
+  margin-block: -7px;
+  padding-block: 7px;
+  text-decoration: underline 1px var(--rule);
+  text-underline-offset: .2em;
+}
+.notes-page summary::marker { color: var(--muted); font-size: .75em; }
+.notes-page summary:hover { text-decoration-color: var(--text); }
+.notes-page summary:focus-visible { outline: 1px solid var(--text); outline-offset: 4px; }
+.notes-page details ul { margin: 12px 0 0; padding-left: 1.5em; }
+.notes-page details li + li { margin-top: 12px; }
+.notes-page details li::marker { color: var(--rule); }
 
 /* Long-form pages keep a book-like measure, close to the Projects column. */
 .about-page.article p, .about-page.article li,
