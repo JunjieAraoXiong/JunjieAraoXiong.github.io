@@ -25,6 +25,7 @@ li { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr) auto; column-g
 .no { color: var(--quiet); font-variant-numeric: tabular-nums lining-nums; }
 .t { text-wrap: balance; }
 .later .t { color: var(--quiet); }
+#resume { margin-top: .9rem; }
 @media (max-width: 40rem) { body { padding: 1.5rem 1.125rem 4rem; font-size: 1.125rem; } h1 { font-size: 1.625rem; } li { padding: .6rem 0; } }
 
 /* Page zoom. The control itself keeps one size at every level. */
@@ -95,6 +96,17 @@ body { padding-inline: calc(1.25rem / var(--zoom, 1)); } /* fixed margins, so fi
 <main>
 <h1>Stat 110: Probability</h1>
 <p>My notes on Joe Blitzstein’s probability course at Harvard. Lectures with a link are ready to read. The others are not published yet.</p>
+<p id="resume" hidden>Continue reading: <a></a></p>
+<script>
+// Each lecture page saves the last place read there (web/contents.js) and opens at it.
+try {
+  const { page, title, section } = JSON.parse(localStorage.getItem('stat110-read')).last;
+  if (/^\d+(-prep)?$/.test(page)) {
+    const line = document.getElementById('resume'), link = line.querySelector('a');
+    link.href = page; link.textContent = title + (section ? ', ' + section.replace(/^\d+ /, '') : ''); line.hidden = false;
+  }
+} catch { /* nothing read yet, or storage is blocked */ }
+</script>
 <h2>Counting and probability</h2>
 <ol start="1">
 <li class="later"><span class="no">1</span><span class="t">Probability and Counting</span></li>
@@ -127,9 +139,9 @@ body { padding-inline: calc(1.25rem / var(--zoom, 1)); } /* fixed margins, so fi
 <h2>Joint distributions</h2>
 <ol start="18">
 <li class="later"><span class="no">18</span><span class="t">From MGFs to Joint Distributions</span></li>
-<li><span class="no">19</span><span class="t"><a href="html/lecture19">Joint, Conditional, and Marginal Distributions</a></span><a class="pdf" href="pdf/lecture19.pdf" aria-label="Lecture 19 PDF">PDF</a></li>
-<li><span class="no">20</span><span class="t"><a href="html/lecture20">Multinomial and Cauchy</a></span><a class="pdf" href="pdf/lecture20.pdf" aria-label="Lecture 20 PDF">PDF</a></li>
-<li><span class="no">21</span><span class="t"><a href="html/lecture21">Covariance and Correlation</a></span><span><a class="prep" href="html/lecture21-prep" aria-label="Lecture 21 prep page">Prep</a> &nbsp;<a class="pdf" href="pdf/lecture21.pdf" aria-label="Lecture 21 PDF">PDF</a></span></li>
+<li><span class="no">19</span><span class="t"><a href="19">Joint, Conditional, and Marginal Distributions</a></span><a class="pdf" href="19.pdf" aria-label="Lecture 19 PDF">PDF</a></li>
+<li><span class="no">20</span><span class="t"><a href="20">Multinomial and Cauchy</a></span><a class="pdf" href="20.pdf" aria-label="Lecture 20 PDF">PDF</a></li>
+<li><span class="no">21</span><span class="t"><a href="21">Covariance and Correlation</a></span><span><a class="prep" href="21-prep" aria-label="Lecture 21 prep page">Prep</a> &nbsp;<a class="pdf" href="21.pdf" aria-label="Lecture 21 PDF">PDF</a></span></li>
 <li class="later"><span class="no">22</span><span class="t">Transformations and Convolutions</span></li>
 </ol>
 <h2>Beta, Gamma, and conditional expectation</h2>
