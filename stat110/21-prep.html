@@ -154,7 +154,7 @@
 * { box-sizing: border-box; }
 html { overflow-x: clip; scroll-padding-top: 1.5rem; -webkit-text-size-adjust: 100%; }
 body { margin: 0 auto; padding: 3.5rem 1.25rem 6rem; max-width: 42.5rem; background: var(--paper); color: var(--ink); font: 1.25rem/1.55 var(--text); overflow-x: clip; text-rendering: optimizeLegibility; }
-.katex { font-size: 1.03em; }
+.katex { font-size: 1.03em; white-space: nowrap; } /* never cut an inline formula across two lines */
 p { margin: 0 0 .9em; text-wrap: pretty; }
 a { color: var(--link); text-underline-offset: .18em; text-decoration-thickness: 1px; }
 :focus-visible { outline: 2px solid var(--link); outline-offset: 3px; }
@@ -201,7 +201,7 @@ mark { --pen: var(--yellow); } .definition .term, .definition:not(:has(.term)) .
 ol, ul { margin: 0 0 1em; padding-left: 1.6em; }
 li { margin-bottom: .45em; } li > p { margin-bottom: .4em; }
 .scroll { overflow-x: auto; margin: 0 0 1em; }
-table { border-collapse: collapse; } td { padding: .2em 1.4em .2em 0; vertical-align: baseline; text-align: left; }
+table { border-collapse: collapse; } .scroll td:first-child { white-space: nowrap; } td { padding: .2em 1.4em .2em 0; vertical-align: baseline; text-align: left; }
 code { font-size: .9em; }
 .answers { margin: 1.6rem 0; }
 .answers summary { cursor: pointer; color: var(--link); margin-bottom: .75rem; }
@@ -212,7 +212,7 @@ figcaption { margin: .75rem auto 0; max-width: 34rem; text-align: center; font-s
 
 /* Interactive figures: one cream box as wide as the page, with the caption and controls on it and the drawing on a white panel. */
 .live { margin: 2.25rem -1.25rem; padding: 1.25rem; border-radius: .5rem; background: var(--box); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-.live .general { margin: .9rem 0 0; padding-top: .8rem; border-top: 1px solid rgb(0 0 0 / .16); } .live .general:last-child { margin-bottom: 0; }
+.live .general { margin: .9rem 0 0; padding-top: .8rem; border-top: 1px solid rgb(0 0 0 / .16); } .live .general:last-child, .live .general + .eq { margin-bottom: 0; } .live .general + .eq { margin-top: .5rem; }
 .live .pick { align-items: baseline; margin-bottom: .1rem; } .live .pick > span { color: var(--quiet); font-size: 1.125rem; }
 .live > svg, .live > .pair, .live > table#poll { border-radius: .3rem; background: var(--paper); }
 .live > svg, .live > .pair { margin-block: .6rem; padding: .75rem; }
@@ -249,6 +249,7 @@ output, .live dd { font-variant-numeric: tabular-nums lining-nums; }
   .wide text { font-size: 40px; } .wide .small { font-size: 36px; } .steps { gap: .25rem 1.1rem; } .steps button { font-size: 1.0625rem; }
 }
 @media print { nav, .js-only, .js .js-only { display: none; } body { max-width: none; font-size: 11pt; padding: 0; } .live { margin-inline: 0; break-inside: avoid; } details { display: block; } }
+@media (max-width: 22rem) { .katex { white-space: normal; } } /* the narrowest phones: a long formula may break after = */
 
 /* Contents sidebar. Like the zoom control, it keeps one size at every zoom level. With scripts off it is a plain list above the text. */
 nav .top { display: none; }
