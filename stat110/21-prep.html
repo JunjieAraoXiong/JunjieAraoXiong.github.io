@@ -212,7 +212,8 @@ figcaption { margin: .75rem auto 0; max-width: 34rem; text-align: center; font-s
 
 /* Interactive figures: one cream box as wide as the page, with the caption and controls on it and the drawing on a white panel. */
 .live { margin: 2.25rem -1.25rem; padding: 1.25rem; border-radius: .5rem; background: var(--box); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-.live:has(> .say:last-child) { padding-bottom: .5rem; }
+.live .general { margin: .9rem 0 0; padding-top: .8rem; border-top: 1px solid rgb(0 0 0 / .16); } .live .general:last-child { margin-bottom: 0; }
+.live .pick { align-items: baseline; margin-bottom: .1rem; } .live .pick > span { color: var(--quiet); font-size: 1.125rem; }
 .live > svg, .live > .pair, .live > table#poll { border-radius: .3rem; background: var(--paper); }
 .live > svg, .live > .pair { margin-block: .6rem; padding: .75rem; }
 .live > figcaption { max-width: none; margin: 0 0 1.1rem; text-align: left; font-size: 1.125rem; line-height: 1.5; color: var(--ink); }
