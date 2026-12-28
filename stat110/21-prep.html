@@ -171,6 +171,7 @@ nav ol { list-style: none; margin: 0; padding: 0; columns: 2; column-gap: 2rem; 
 nav li { break-inside: avoid; padding: .16rem 0 .16rem 1.7rem; text-indent: -1.7rem; line-height: 1.35; }
 nav .no { display: inline-block; width: 1.7rem; text-indent: 0; color: var(--quiet); }
 nav a { color: inherit; text-decoration: none; }
+.figures { margin-top: 1rem; } .figures summary { cursor: pointer; } .figures ul { list-style: none; margin: .4rem 0 0; padding: 0; }
 nav a:hover { color: var(--link); text-decoration: underline; }
 
 .eq { margin: 1.1em 0; overflow-x: auto; overflow-y: hidden; padding: .15em 0; }
@@ -211,7 +212,7 @@ figcaption { margin: .75rem auto 0; max-width: 34rem; text-align: center; font-s
 
 /* Interactive figures */
 .live { padding: 1.25rem 0 1.4rem; border-block: 1px solid var(--rule); }
-.live > .title { margin: 0 0 .9rem; } .live > .title + p { margin-top: -.4rem; }
+.live > figcaption { max-width: none; margin: 0 0 1.1rem; text-align: left; font-size: 1.125rem; line-height: 1.5; color: var(--ink); }
 .js-only { display: none; } .js .js-only { display: flex; } .js [hidden] { display: none; }
 .steps { flex-wrap: wrap; gap: .35rem 1.6rem; margin-bottom: .6rem; }
 .steps button, .live .again { padding: .5rem 0; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--quiet); font: inherit; font-size: 1.125rem; line-height: 1.2; cursor: pointer; }
@@ -244,12 +245,6 @@ output, .live dd { font-variant-numeric: tabular-nums lining-nums; }
 }
 @media print { nav, .js-only, .js .js-only { display: none; } body { max-width: none; font-size: 11pt; padding: 0; } details { display: block; } }
 
-/* An answer stays folded until the reader has made a prediction. */
-.predict { margin: 1rem 0 1.25rem; }
-.predict summary { color: var(--link); cursor: pointer; font-size: 1.125rem; line-height: 1.45; }
-.predict summary:hover { text-decoration: underline; text-underline-offset: .18em; }
-.predict p { margin: .5rem 0 0 1.1rem; font-size: 1.125rem; }
-
 /* Contents sidebar. Like the zoom control, it keeps one size at every zoom level. With scripts off it is a plain list above the text. */
 nav .top { display: none; }
 .contents-button { display: none; }
@@ -262,8 +257,7 @@ nav .top { display: none; }
   .js nav ol a { color: var(--quiet); } .js nav ol a:hover { color: var(--link); }
   .js nav [aria-current] { color: var(--ink); font-weight: 700; } .js nav [aria-current] .no { color: inherit; }
   .js nav .top { display: block; margin-bottom: .6em; }
-  .js nav .experiments { margin: 1.1em 0 0; font-size: 1em; line-height: 1.35; } .js nav .experiments ul { margin: .4em 0 0; padding: 0; list-style: none; }
-  .js nav .experiments li { padding-left: 1em; text-indent: 0; }
+  .js nav .figures { margin: 1.1em 0 0; font-size: 1em; line-height: 1.35; } .js nav .figures ul { margin: .4em 0 0; padding: 0; list-style: none; }
   .js .contents-button { position: fixed; z-index: 12; top: 1.1em; left: .9em; display: block; width: 2.75em; height: 2.75em; padding: .8em; border: 0; background: var(--paper); color: var(--quiet); font-size: calc(1rem / var(--zoom, 1)); cursor: pointer; }
   .contents-button:hover { color: var(--link); } .contents-button svg { display: block; width: 100%; } .contents-button path { stroke: currentColor; stroke-width: 1.5; }
 }
