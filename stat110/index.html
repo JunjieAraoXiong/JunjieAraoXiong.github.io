@@ -101,7 +101,7 @@ body { padding-inline: calc(1.25rem / var(--zoom, 1)); } /* fixed margins, so fi
 // Each lecture page saves the last place read there (web/contents.js) and opens at it.
 try {
   const { page, title, section } = JSON.parse(localStorage.getItem('stat110-read')).last;
-  if (/^\d+(-prep)?$/.test(page)) {
+  if (/^\d+$/.test(page)) {
     const line = document.getElementById('resume'), link = line.querySelector('a');
     link.href = page; link.textContent = title + (section ? ', ' + section.replace(/^\d+ /, '') : ''); line.hidden = false;
   }
@@ -141,7 +141,7 @@ try {
 <li class="later"><span class="no">18</span><span class="t">From MGFs to Joint Distributions</span></li>
 <li><span class="no">19</span><span class="t"><a href="19">Joint, Conditional, and Marginal Distributions</a></span><a class="pdf" href="19.pdf" aria-label="Lecture 19 PDF">PDF</a></li>
 <li><span class="no">20</span><span class="t"><a href="20">Multinomial and Cauchy</a></span><a class="pdf" href="20.pdf" aria-label="Lecture 20 PDF">PDF</a></li>
-<li><span class="no">21</span><span class="t"><a href="21">Covariance and Correlation</a></span><span><a class="prep" href="21-prep" aria-label="Lecture 21 prep page">Prep</a> &nbsp;<a class="pdf" href="21.pdf" aria-label="Lecture 21 PDF">PDF</a></span></li>
+<li><span class="no">21</span><span class="t"><a href="21">Covariance and Correlation</a></span><a class="pdf" href="21.pdf" aria-label="Lecture 21 PDF">PDF</a></li>
 <li class="later"><span class="no">22</span><span class="t">Transformations and Convolutions</span></li>
 </ol>
 <h2>Beta, Gamma, and conditional expectation</h2>
