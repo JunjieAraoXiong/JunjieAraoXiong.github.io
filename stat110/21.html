@@ -189,6 +189,10 @@ mark { --pen: var(--yellow); } .definition .term, .definition:not(:has(.term)) .
 .theorem > p > strong, .lemma > p > strong, .proposition > p > strong { font-style: normal; }
 .result { margin: 1.6rem 0; padding: .9rem 1.25rem; border: 1px solid var(--ink); }
 .result > :first-child { margin-top: 0; } .result > :last-child { margin-bottom: 0; }
+.theorem, .lemma, .proposition { padding: .9rem 1.25rem; border: 1px solid var(--ink); }
+.theorem > :first-child, .lemma > :first-child, .proposition > :first-child { margin-top: 0; }
+.theorem > :last-child, .lemma > :last-child, .proposition > :last-child { margin-bottom: 0; }
+.result :is(.theorem, .lemma, .proposition) { padding: 0; border: 0; }
 .definition { padding: .9rem 1.25rem; border: 1.5px solid var(--one); }
 .definition > :last-child { margin-bottom: 0; }
 .proof { position: relative; }
@@ -244,7 +248,7 @@ output, .live dd { font-variant-numeric: tabular-nums lining-nums; }
   body { padding: 1.5rem 1.125rem 4rem; font-size: 1.125rem; }
   .course { margin-bottom: 1.75rem; } h1 { font-size: 1.625rem; } h2 { font-size: 1.3125rem; margin-top: 2.5rem; } h3 { font-size: 1.125rem; }
   .live { margin-inline: -1.125rem; padding-inline: 1.125rem; border-radius: 0; } .live > svg, .live > .pair { padding: .4rem; }
-  nav ol { columns: 1; } .pair { grid-template-columns: minmax(0, 1fr); } .remark { padding-left: .9rem; } .result, .definition { padding: .8rem .75rem; }
+  nav ol { columns: 1; } .pair { grid-template-columns: minmax(0, 1fr); } .remark { padding-left: .9rem; } .result, .definition, .theorem, .lemma, .proposition { padding: .8rem .75rem; }
   .eq { font-size: .94em; } .say { min-height: 9.5rem; } .slide { flex-wrap: wrap; gap: 0 1rem; } .slide input { flex: 1 0 100%; }
   .wide text { font-size: 40px; } .wide .small { font-size: 36px; } .steps { gap: .25rem 1.1rem; } .steps button { font-size: 1.0625rem; }
 }
