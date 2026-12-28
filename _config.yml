@@ -16,7 +16,7 @@ defaults:
       sitemap: false
   # Stat 110 notes: public by direct link, not listed.
   - scope:
-      path: "stat110/"
+      path: "stat110"
     values:
       sitemap: false
 
