@@ -19,6 +19,11 @@ defaults:
       path: "stat110"
     values:
       sitemap: false
+  # Scalable AI notes follow the same direct-link convention.
+  - scope:
+      path: "scale"
+    values:
+      sitemap: false
 
 # Temporarily hide Projects while retaining the page source.
 exclude:

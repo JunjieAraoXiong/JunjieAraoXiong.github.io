@@ -1,0 +1,130 @@
+/* Hallmark · shape: course index and reading page · genre: editorial · surface: absolute · theme: custom (by request, Stat 110) · v2.0.0
+ * nav: semester links and section index · signature: numbered lectures and a paper bibliography in the margin
+ * material: course schedules, original study notes and reading lists · axes: light/serif/ink · posture: academic · copy: verbatim
+ * states: current, focus, read, answer expanded, print · scope: app */
+/* Hallmark · pre-emit critique: P5 H5 E4 S5 R4 V5 · narrow paper titles retain the full text, with their own link on the line below */
+/* Hallmark · waive 7b · surface: absolute, the Stat 110 paper is white · the same white paper keeps these lecture notes consistent with their printed PDFs */
+:root{
+ --paper:#fff;--ink:#1a1a1a;--quiet:#5c5c5c;--rule:#d4d4d4;--link:#1d4f8c;--hover:#0c315b;--selected:#edf3f9;
+ --text:"NewCM","Latin Modern Roman","CMU Serif",Georgia,serif;
+ --space-2xs:.25rem;--space-xs:.5rem;--space-sm:.75rem;--space-md:1rem;--space-lg:1.5rem;--space-xl:2.25rem;--space-2xl:3.5rem;
+ --measure:40rem;--pad:1.25rem;--page:82rem;--margin:2rem;--body-size:1.25rem;--small:1.0625rem;--heading:2rem;
+ --zoom:1;--line:1px solid var(--rule);color-scheme:light
+}
+@font-face{font-family:"NewCM";font-weight:400;font-style:normal;font-display:swap;src:url(NewCM-Roman.woff2) format("woff2")}
+@font-face{font-family:"NewCM";font-weight:700;font-style:normal;font-display:swap;src:url(NewCM-Bold.woff2) format("woff2")}
+*{box-sizing:border-box}
+html,body{overflow-x:clip}
+html{-webkit-text-size-adjust:100%;scroll-padding-block:1.25rem 4rem}
+body{margin:0;background:var(--paper);color:var(--ink);font:var(--body-size)/1.55 var(--text);font-synthesis:none;overflow-wrap:anywhere;padding:var(--space-2xl) calc(var(--pad)/var(--zoom)) 6rem}
+[hidden]{display:none!important}
+a{color:var(--link);text-decoration-thickness:1px;text-underline-offset:.17em}
+a:hover,a:active,summary:hover{color:var(--hover);text-decoration-thickness:2px}
+:focus-visible{outline:2px solid var(--link);outline-offset:3px}
+h1,h2,h3,h4{overflow-wrap:break-word;min-width:0;color:var(--ink);text-wrap:balance}
+h1{margin:0 0 var(--pad);text-align:center;font-size:var(--heading);line-height:1.25;font-weight:400}
+h2{margin:var(--space-xl) 0 .6rem;font-size:var(--body-size);line-height:1.3;font-weight:700}
+h3{font-size:var(--body-size);line-height:1.3;margin:var(--space-lg) 0 var(--space-xs)}
+p{margin:0;text-wrap:pretty}
+p+p{margin-top:var(--space-md)}
+ul,ol{margin:0;padding:0;list-style:none}
+small,.small,.course,.end,.tabs,.section-links{color:var(--quiet);font-size:var(--small);line-height:1.45}
+.narrow{max-width:var(--measure);margin-inline:auto}
+.tabs,.course,.end,.sections,.page-bottom,.downloads{display:flex;gap:var(--space-xs) var(--space-md);align-items:baseline;flex-wrap:wrap}
+.course,.end,.page-bottom,.downloads{justify-content:space-between}
+.tabs{justify-content:center;gap:var(--space-lg);font-size:var(--body-size);margin-block:calc(-1 * var(--space-sm)) var(--space-lg)}
+.tabs [aria-current]{color:var(--ink);font-weight:700}
+.section-links{display:flex;flex-wrap:wrap;gap:var(--space-xs) var(--space-md);margin-top:var(--space-sm)}
+.resume{margin-top:var(--space-sm)}
+.indexlist,.entrylist{border-top:var(--line)}
+.indexlist>li{display:grid;grid-template-columns:2.25rem minmax(0,1fr) auto;column-gap:var(--space-xs);align-items:baseline;line-height:1.35;padding:var(--space-xs) 0;border-bottom:var(--line)}
+.no{color:var(--quiet);font-variant-numeric:tabular-nums lining-nums}
+.indexlist .subject{font:inherit;letter-spacing:normal;color:inherit;margin:0;text-wrap:pretty}
+.indexlist .topic{text-decoration:none}
+.indexlist .topic:hover{text-decoration:underline}
+.indexlist .pdf{font-size:var(--small)}
+.end{border-top:var(--line);padding-top:var(--space-sm);margin-top:var(--space-xl)}
+.course{border-bottom:var(--line);padding-bottom:var(--space-xs);margin-bottom:var(--space-sm)}
+.course .plain{color:var(--quiet)}
+.course .term{margin-left:var(--space-xs)}
+.grid{display:grid;max-width:var(--page);margin-inline:auto;grid-template-columns:minmax(0,1fr) minmax(0,var(--measure)) minmax(0,1fr);column-gap:var(--margin);align-items:start}
+.reader{grid-column:2;grid-row:1;min-width:0}
+.contents,.bibliography{font-size:var(--small);line-height:1.36;align-self:start;position:sticky;top:var(--space-lg);max-height:calc(100dvh - var(--space-2xl) - 76px);overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--rule) var(--paper);padding:0 var(--space-2xs) var(--space-xs)}
+.contents{grid-column:1;grid-row:1;max-width:14rem;justify-self:end;width:100%}
+.bibliography{grid-column:3;grid-row:1}
+.contents h2,.bibliography h2{font-size:1.125rem;margin:0 0 var(--space-sm);border-bottom:var(--line);padding-bottom:var(--space-xs)}
+.contents li+li{margin-top:var(--space-xs)}
+.contents a{text-decoration:none;color:var(--quiet);display:block}
+.contents a:hover,.contents a[aria-current]{color:var(--link);text-decoration:underline}
+.contents .other{border-top:var(--line);margin-top:var(--space-md);padding-top:var(--space-sm)}
+.contents .other a{color:var(--link);margin-bottom:var(--space-xs)}
+.bibliography h3{font-size:var(--small);margin:var(--space-lg) 0 var(--space-xs)}
+.bibliography h2+h3{margin-top:0}
+.bibliography h4,.entrylist h3{font:inherit;text-wrap:pretty;margin:0;color:inherit}
+.bibliography .ref{padding-bottom:var(--space-sm);margin-bottom:var(--space-sm);border-bottom:var(--line)}
+.bibliography a:has(h4),.entrylist a:has(h3){text-decoration:none;display:block}
+.bibliography a:has(h4):hover,.entrylist a:has(h3):hover{text-decoration:underline}
+.refmeta{display:flex;align-items:baseline;flex-wrap:wrap;gap:var(--space-2xs) var(--space-xs);margin-top:var(--space-2xs);font-size:.9375rem;color:var(--quiet)}
+.refmeta a{color:var(--quiet)}
+.refmeta a:hover{color:var(--link)}
+.bibliography .jump{display:block;margin-top:var(--space-sm)}
+.lead{border-left:var(--line);padding-left:var(--pad);margin:var(--space-xl) 0 var(--space-md)}
+
+summary{cursor:pointer;color:var(--link);text-decoration:underline;text-underline-offset:.18em;text-decoration-thickness:1px}
+details{margin-top:var(--space-sm)}
+details[open] summary{margin-bottom:var(--space-xs)}
+.materials>li,.entrylist>li{padding:var(--space-sm) 0;border-bottom:var(--line)}
+.materials>li:first-child{padding-top:0}
+.materials>li:last-child{border-bottom:0}
+.materials .small{display:block}
+.page-bottom{font-size:var(--small);border-top:var(--line);margin-top:var(--space-xl);padding:var(--space-sm) 0}
+.entrylist .refmeta{font-size:var(--small)}
+.entrylist h3{font-size:var(--body-size)}
+.compact{display:none}
+.skip{position:fixed;top:var(--space-md);left:var(--space-md);transform:translateY(-220%);background:var(--paper);padding:var(--space-xs);z-index:12}
+.skip:focus{transform:translateY(0)}
+.zoom{position:fixed;right:1em;bottom:1em;z-index:10;display:flex;font-size:calc(1rem/var(--zoom));background:var(--paper);border:var(--line)}
+.zoom button{min-width:2.75em;min-height:2.75em;padding:0;border:0;background:none;color:var(--ink);font:inherit;line-height:1;font-variant-numeric:tabular-nums lining-nums;cursor:pointer}
+.zoom .level{min-width:3.5em;color:var(--quiet)}
+.zoom button:hover:not(:disabled){color:var(--link);background:var(--selected)}
+.zoom button:disabled{color:var(--quiet);opacity:.6;cursor:default}
+.zoom button:active{color:var(--hover)}
+.zoom button:focus-visible{outline-offset:-3px}
+@media(max-width:74rem){
+ .grid{grid-template-columns:minmax(0,var(--measure)) minmax(0,18rem);max-width:60rem}
+ .compact{display:flex;gap:var(--space-md);justify-content:center;font-size:var(--small);flex-wrap:wrap}
+ .reader{grid-column:1}.bibliography{grid-column:2}.contents{display:none}
+}
+@media(max-width:57rem){
+ .grid{display:block;max-width:var(--measure)}.bibliography{position:static;max-height:none;padding:0;margin-top:var(--space-xl);font-size:var(--body-size)}
+ .bibliography h2,.bibliography h3{font-size:var(--body-size)}
+ .lead{margin-top:var(--space-lg)}
+}
+@media(max-width:40rem){
+ /* Hallmark · waive 7b · surface: absolute, the Stat 110 paper is white · the same white paper keeps these lecture notes consistent with their printed PDFs */
+:root{--body-size:1.125rem;--small:1rem;--heading:1.625rem;--pad:1.125rem}
+ body{padding-block:var(--space-lg) 5rem}
+ .indexlist>li{padding-block:.6rem;grid-template-columns:1.5rem minmax(0,1fr) auto}
+ .tabs{margin-top:0}.course,.end,.page-bottom{gap:var(--space-xs)}
+ .section-links{gap:var(--space-xs) var(--space-sm)}.course .term{margin-left:0;display:block}
+ .zoom{right:.6em;bottom:.6em}
+}
+html.reflow .grid{display:block;max-width:var(--measure)}
+html.reflow .contents{display:none}
+html.reflow .bibliography{position:static;max-height:none;padding:0;margin-top:var(--space-xl)}
+html.reflowhtml.large .indexlist>li{grid-template-columns:1.5rem minmax(0,1fr)}
+html.large .indexlist .pdf{grid-column:2}
+@media print{
+ html{font-size:100%!important}
+ .zoom,.contents,.skip,.compact,.page-bottom,.end,.resume{display:none!important}
+ body{padding:0;font-size:12pt}
+ .grid{display:block;max-width:100%}.bibliography{position:static;max-height:none;margin-top:var(--space-xl)}
+ .bibliography li,.indexlist li,.entrylist li{break-inside:avoid}
+ h1,h2,h3{break-after:avoid}a{color:var(--ink)}
+}
+
+.entrylist .resource{margin:0;font-size:var(--body-size);text-wrap:balance}
+.entrylist h3,.bibliography h4{text-wrap:balance}
+.entrylist a:has(.resource){display:block}
+@media(max-width:57rem){.zoom{position:static;width:fit-content;margin:var(--space-xl) auto 0}body{padding-bottom:var(--space-xl)}}
+@media(min-width:57.01rem){html.reflow .zoom{position:static;width:fit-content;margin:var(--space-xl) auto 0}}
