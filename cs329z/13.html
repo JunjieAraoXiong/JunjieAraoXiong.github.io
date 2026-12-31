@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lecture 13: Evaluation and Benchmark Design</title>
+<meta name="description" content="CS 329Z notes. Lecture 13: Evaluation and Benchmark Design.">
+<script src="assets/page.js"></script>
+<link rel="stylesheet" href="assets/page.css">
+</head>
+<body>
+<header id="top">
+<p class="course"><a href="index.html">CS 329Z study notes</a><span><a href="https://web.stanford.edu/class/cs329z/slides/lecture13.pdf">Slides</a><a href="https://youtu.be/_iVIugwpiUI">Video</a></span></p>
+<h1>Lecture 13: Evaluation and Benchmark Design<br>Tasks, Protocols, and Scores You Can Trust</h1>
+</header>
+<nav id="contents" data-page="13" aria-label="Contents">
+<a class="top" href="#top">Lecture 13: Evaluation and Benchmark Design</a>
+<ol>
+<li><span class="no">1</span><a href="#1">Is the new agent better?</a></li>
+<li><span class="no">2</span><a href="#2">What is different about agents</a></li>
+<li><span class="no">3</span><a href="#3">Two halves: the task and the protocol</a></li>
+<li><span class="no">4</span><a href="#4">Find the hole in the verification</a></li>
+<li><span class="no">5</span><a href="#5">What makes a benchmark good</a></li>
+<li><span class="no">6</span><a href="#6">How sure is a score?</a></li>
+<li><span class="no">7</span><a href="#7">When to believe a score</a></li>
+<li><span class="no">8</span><a href="#8">Working recipe: from question to decision</a></li>
+<li><span class="no">9</span><a href="#9">What the speaker recommends</a></li>
+<li><span class="no">10</span><a href="#10">Common mistakes</a></li>
+<li><span class="no">11</span><a href="#11">Takeaways</a></li>
+<li><span class="no">12</span><a href="#12">Papers for later</a></li>
+</ol>
+<details class="figures" open><summary>Figures</summary><ul><li><a href="#gap">1. Is the lead real?</a></li><li><a href="#rate">2. Real margins</a></li><li><a href="#pareto">3. Score against price</a></li></ul></details>
+</nav>
+<main>
+<div class="remark note"><p><strong>Big Picture.</strong> You changed the prompt, the tools or the model. Is the agent better now? <mark>A benchmark is a measuring instrument that somebody built, and a score is a measurement with an error.</mark> This lecture first builds the instrument, then asks when its reading should change your mind.</p></div>
+
+<div class="remark note"><p><strong>Main notation.</strong></p>
+<div class="scroll"><table>
+<tr><td><i>n</i></td><td>the number of tasks</td></tr>
+<tr><td><i>p</i></td><td>the pass rate: the share of tasks solved</td></tr>
+<tr><td><i>k</i></td><td>the number of attempts allowed on each task</td></tr>
+<tr><td><i>d</i></td><td>the lead: one agent’s pass rate minus the other’s</td></tr>
+<tr><td>margin</td><td>how far off a measured rate may be, at 95% confidence</td></tr>
+</table></div></div>
+
+<h2 id="1"><span class="no">1</span>Is the new agent better?</h2>
+<p><strong>The shop agent.</strong> In <a href="1.html">Lecture 1</a>, an online shop used an agent to answer messages about payments. The team has now rewritten its prompt. They try five messages, and the replies look better. Should they release it?</p>
+<p>Three things are wrong with that test.</p>
+<ul>
+<li><strong>Five messages.</strong> Good luck on two of them would look like progress.</li>
+<li><strong>“Look better.”</strong> The team wrote the new prompt, so they see what they hope to see. And a nice reply does not show that the refund happened.</li>
+<li><strong>Nobody can repeat it.</strong> Next month there will be another prompt, and no way to compare.</li>
+</ul>
+<p>A benchmark fixes all three: many tasks, a rule for success, and a written way to run it.</p>
+<div class="definition"><p><span class="name">Definition 1 (Benchmark).</span> A fixed set of tasks, together with a metric that turns a system’s results on them into a number.</p></div>
+<p>It is useful in three ways. It lets you test a change instead of guessing. It points many people at the same problem. And it gives them a common language for results. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture13.pdf#page=24">slides 24, 27</a>]</span></p>
+<div class="remark warning"><p><strong>Warning.</strong> The number stands in for something you care about. Once people work to raise the number, the two can come apart. This is <em>Goodhart’s law</em>. Grade essays by length, and you will get long essays. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture13.pdf#page=28">slide 28</a>]</span></p></div>
+
+<h2 id="2"><span class="no">2</span>What is different about agents</h2>
+<div class="definition"><p><span class="name">Definition 2 (Agent benchmark).</span> A benchmark in which the system acts in an environment over many steps, and is graded on what it accomplished.</p></div>
+<div class="scroll"><table>
+<tr><th></th><th>Language model</th><th>Agent</th></tr>
+<tr><td>It gets</td><td>A prompt</td><td>A task and an environment</td></tr>
+<tr><td>It does</td><td>One reply</td><td>Many steps</td></tr>
+<tr><td>It leaves</td><td>Text</td><td>A record of its steps, and a changed environment</td></tr>
+</table></div>
+<p>In words: <mark>grade what the agent did, not what it said it did.</mark> <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture13.pdf#page=30">slides 30–31</a>]</span> “I have refunded you” is text. A refund in the database is a fact.</p>
+
+<h2 id="3"><span class="no">3</span>Two halves: the task and the protocol</h2>
+<div class="definition"><p><span class="name">Definition 3 (Task formulation).</span> What is asked (the <strong>problem statement</strong>), where the work happens (the <strong>environment</strong>), and how the result is scored (the <strong>verification</strong>).</p></div>
+<div class="definition"><p><span class="name">Definition 4 (Evaluation protocol).</span> How an agent is run on the tasks: attempts, limits on turns, time and money, model settings, and how the runs are combined.</p></div>
+<p>The first belongs to the benchmark. The second belongs to the experiment. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture13.pdf#page=32">slides 32–37</a>]</span> Let us fill in both for the shop.</p>
+<div class="scroll"><table>
+<tr><th>Part</th><th>For the shop agent</th></tr>
+<tr><td>Problem statement</td><td>A simulated customer writes: “My headphones arrived broken. I want my money back.” The order number comes only if the agent asks.</td></tr>
+<tr><td>Environment</td><td>A copy of the order database, tools to look up and refund orders, and a rule: refunds only within 30 days.</td></tr>
+<tr><td>Verification</td><td>Compare the final database with the expected one.</td></tr>
+<tr><td>Protocol</td><td>One attempt, at most 30 turns, the same model settings for every agent.</td></tr>
+</table></div>
+<p>Each part is a choice along a range. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture13.pdf#page=34">slides 34–36, 39–50</a>]</span> A problem statement can spell out everything, or give only a goal. An environment can be a small text game, or a whole operating system. Verification can be pass or fail, or a graded score, or a contest between agents.</p>
+<h3>The protocol changes the number</h3>
+<p>It is easy to treat the protocol as small print. It is not.</p>
+<div class="result"><p><strong>Result 1 (Several attempts).</strong> If each attempt at a task succeeds with chance <i>p</i>, independently, and the best of <i>k</i> attempts counts, then</p>
+<p class="eq"><i>P</i>(task counted as solved) = 1 − (1 − <i>p</i>)<sup><i>k</i></sup></p></div>
+<p><strong>Why.</strong> The task is lost only if all <i>k</i> attempts fail. That has chance (1 − <i>p</i>)<sup><i>k</i></sup>, and the rest is one minus it.</p>
+<p><strong>Plug in.</strong> With <i>p</i> = 0.4 and one attempt, the agent scores 40%. With three attempts it scores 1 − 0.6<sup>3</sup> = 0.784, or 78%. <mark>The same agent, on the same tasks, nearly doubled its score.</mark> So a score without its protocol means very little.</p>
+<div class="remark checkpoint"><p><strong>Checkpoint.</strong> Task formulation or protocol: the database copy, the turn limit, the expected database, the temperature? The first and third are task formulation. The second and fourth are protocol.</p></div>
+
+<h2 id="4"><span class="no">4</span>Find the hole in the verification</h2>
+<p>Our check compares the final database with the expected one. It sounds strict. Now test it with agents that are useless on purpose. Say that 70 of the 100 tasks should end in a refund, and in 30 the order is too old, so nothing should change.</p>
+<div class="scroll"><table>
+<tr><th>Useless agent</th><th>Refund tasks (70)</th><th>Too-old tasks (30)</th><th>Score</th></tr>
+<tr><td>Does nothing</td><td>0</td><td>30</td><td>30%</td></tr>
+<tr><td>Says “Done!” and does nothing</td><td>0</td><td>30</td><td>30%</td></tr>
+<tr><td>Refunds every order it is asked about</td><td>70</td><td>0</td><td>70%</td></tr>
+</table></div>
+<p>An agent that never reads the rule scores 70%. If the team’s agent scores 72%, that is no reason to celebrate.</p>
+<div class="definition"><p><span class="name">Definition 5 (Floor).</span> The best score that an agent can reach without the skill that the benchmark is meant to measure.</p></div>
+<p>In words: <mark>a score means something only above the floor.</mark> There are three repairs.</p>
+<ul>
+<li><strong>Check more.</strong> On the too-old tasks, also check that the customer was told no, and why. Now doing nothing scores 0%.</li>
+<li><strong>Balance the tasks.</strong> With half of each kind, refunding everybody scores 50%.</li>
+<li><strong>Report the parts.</strong> Give the pass rate on each kind of task. The careless agent then shows 100% and 0%.</li>
+</ul>
+<div class="remark intuition"><p><strong>Intuition.</strong> Before you trust a scale, put nothing on it. It should show zero.</p></div>
+
+<h2 id="5"><span class="no">5</span>What makes a benchmark good</h2>
+<p>The lecture gives seven properties. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture13.pdf#page=52">slides 52–62</a>]</span></p>
+<div class="scroll"><table>
+<tr><th>Property</th><th>Ask</th><th>For the shop</th></tr>
+<tr><td>Challenging</td><td>Is there room to improve?</td><td>Not if every agent gets 95%</td></tr>
+<tr><td>Natural</td><td>Would a real person want this?</td><td>Yes, if the messages look like real ones</td></tr>
+<tr><td>Discriminative</td><td>Do different systems score differently?</td><td>Old and new prompt should</td></tr>
+<tr><td>Easy to run</td><td>Can someone else run it in an afternoon?</td><td>One command, with a copy of the database</td></tr>
+<tr><td>Easy to verify</td><td>Is the check automatic and right?</td><td>Database yes, politeness no</td></tr>
+<tr><td>Interpretable</td><td>Can you see why it failed?</td><td>Save every step</td></tr>
+<tr><td>Durable</td><td>Does it resist tricks and leaked answers?</td><td>Keep some tasks private</td></tr>
+</table></div>
+<p>You cannot have all seven at full strength. “Write a great TV show” is natural and hard, and nobody can check it cheaply. Four-option trivia is easy to check, and few people need it.</p>
+<p>The balance also moves with time. A benchmark is proposed, people adapt to it, scores fill up, and it is replaced. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture13.pdf#page=60">slides 60–61</a>]</span> <mark>It is useful for a window of time, between too hard for anyone and too easy for everyone.</mark> Private tests, fresh tasks and stronger checks keep the window open longer.</p>
+
+<h2 id="6"><span class="no">6</span>How sure is a score?</h2>
+<p>The old prompt passes 67% and the new one 70%. The tasks are only a sample of all the messages that could arrive. With other tasks, both numbers would have been a little different. How different?</p>
+<div class="result"><p><strong>Result 2 (Margin of a pass rate).</strong> If <i>n</i> independent tasks give a pass rate <i>p</i>, the 95% margin is about</p>
+<p class="eq">margin = 1.96 × √( <i>p</i>(1 − <i>p</i>) / <i>n</i> )</p>
+<p>For the lead between two agents tested on separate tasks, combine the two margins: √(margin<sub>A</sub>² + margin<sub>B</sub>²).</p></div>
+<p><strong>Why.</strong> Each task is a coin flip with chance <i>p</i>, so the number passed is Binomial. The share passed has standard deviation √(<i>p</i>(1 − <i>p</i>)/<i>n</i>), and for large <i>n</i> about 95% of samples land within 1.96 of these. For a difference, variances add, so margins add as squares.</p>
+<p><strong>Plug in.</strong> With 500 tasks:</p>
+<ul>
+<li>New: 1.96 × √(0.70 × 0.30 / 500) = 0.040, so 70 ± 4.0.</li>
+<li>Old: 1.96 × √(0.67 × 0.33 / 500) = 0.041, so 67 ± 4.1.</li>
+<li>Lead: √(4.0² + 4.1²) ≈ 5.8, so 3 ± 5.8.</li>
+</ul>
+<p>The lead could be 9 points, or it could be negative. <mark>A lead smaller than its margin is not evidence that one agent is better.</mark></p>
+<figure class="live" id="gap"><figcaption><strong>Figure 1 (Is the lead real?).</strong> Agent A passes 70% of the tasks. Set how far behind agent B is and how many tasks there are. The lines show 95% margins. The bottom row is the lead itself, and it is convincing only when its line stays clear of zero.</figcaption>
+<div class="slide js-only"><label for="lead">Lead: <output id="lead-out">3</output> points</label><input type="range" id="lead" min="1" max="20" value="3"></div>
+<div class="slide js-only"><label for="tasks">Tasks: <output id="tasks-out">500</output></label><input type="range" id="tasks" min="0" max="5" value="3"></div>
+<svg id="gap-svg" class="plain" viewBox="0 0 640 270" role="img" aria-label="Pass rates of agents A and B with margins, and the lead with its margin compared with zero"></svg>
+<p id="gap-say" aria-live="polite">With 500 tasks, the lead is 3 ± 5.8 points. It could be zero.</p>
+<p class="general"><strong>In general.</strong> The margin on a pass rate <i>p</i> over <i>n</i> tasks is about 1.96 × √(<i>p</i>(1 − <i>p</i>)/<i>n</i>). Four times as many tasks halves it. This figure treats the two runs as separate samples. When both agents do the same tasks, compare them task by task, which often gives a smaller margin.</p>
+</figure>
+<figure class="pic" id="rate"><figcaption><strong>Figure 2 (Real margins).</strong> The best agent for each model on the 89 tasks of Terminal-Bench. The black lines are 95% margins. Look at second and third place: the lines overlap almost completely, so their order could easily be chance.</figcaption>
+<a class="open" href="assets/img/rate.webp"><img src="assets/img/rate.webp" width="1656" height="1137" loading="lazy" alt="Bar chart of tasks solved by the best agent for each of 21 models, with 95 percent margins, from 63 percent for GPT-5.2 down to about 3 percent for GPT-OSS-20B. Many neighbouring margins overlap."></a>
+<p class="credit">Picture: <a href="https://arxiv.org/abs/2601.11868">Terminal-Bench</a> (Merrill, Shaw, Carlini and others, 2026), <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. <a href="assets/img/rate.webp">Full size</a></p>
+</figure>
+
+<h3>How many tasks do you need?</h3>
+<p>Turn the formula round. Set the margin of the lead equal to the lead <i>d</i> that you want to detect, and solve for <i>n</i>.</p>
+<div class="result"><p><strong>Result 3 (Tasks needed).</strong> To see a lead of <i>d</i> between two agents whose pass rates are both near <i>p</i>, each needs about</p>
+<p class="eq"><i>n</i> = 2<i>p</i>(1 − <i>p</i>) × (1.96 / <i>d</i>)²</p></div>
+<p><strong>Plug in.</strong> For <i>p</i> = 0.7 and <i>d</i> = 0.03: 2 × 0.21 × (65.3)² ≈ 1,800 tasks. For a lead of 10 points, about 160 are enough. Small improvements are expensive to prove.</p>
+<h3>Compare task by task</h3>
+<p>There is a cheaper way, if both agents did the <em>same</em> tasks. Most tasks are passed by both or failed by both, and say nothing about which is better. Look only at the ones where they disagree.</p>
+<div class="result"><p><strong>Result 4 (Paired margin).</strong> On <i>n</i> shared tasks, let <i>b</i> be the number that only A solves and <i>c</i> the number that only B solves. The lead is (<i>b</i> − <i>c</i>)/<i>n</i>, and its margin is about</p>
+<p class="eq">1.96 × √( <i>b</i> + <i>c</i> − (<i>b</i> − <i>c</i>)²/<i>n</i> ) / <i>n</i></p></div>
+<p><strong>Plug in.</strong> On 100 tasks A passes 70 and B passes 62. Only A solves 12, and only B solves 4. The lead is 8 points, with margin 1.96 × √(16 − 0.64)/100 ≈ 7.7. Treated as separate samples, the margin would be about 13. The same runs give a clearer answer, because the shared tasks cancel out.</p>
+<div class="remark checkpoint"><p><strong>Checkpoint.</strong> Why does Result 4 not help if the agents did different tasks? Then no task was tried by both, so nothing can be paired.</p></div>
+
+<h2 id="7"><span class="no">7</span>When to believe a score</h2>
+<p>Statistics covers only bad luck. Four habits cover the rest. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture13.pdf#page=64">slides 64–69</a>]</span></p>
+<ul>
+<li><strong>Fair.</strong> Same tools, budget, settings and number of attempts. If you change one, say so. Result 1 shows why.</li>
+<li><strong>Reproducible.</strong> Write down the exact versions of the model, the harness, the tasks and the machine image.</li>
+<li><strong>Transparent.</strong> Report runs, margins, cost, and any task you left out.</li>
+<li><strong>Honest.</strong> Do not tune on the test tasks. Do not report only your best run. Test the system that you release.</li>
+</ul>
+<p>The lecture’s example shows two agents at 70 ± 4 and 67 ± 6. The one in front also costs about three times as much per task. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture13.pdf#page=67">slide 67</a>]</span> The full report leads to a different decision than “70 beats 67”.</p>
+<figure class="pic" id="pareto"><figcaption><strong>Figure 3 (Score against price).</strong> Each mark is one agent with one model. The price is for one run of the whole benchmark, and each step along the axis is ten times more. The line joins the best choices. Some agents cost over 20 times as much as one on the line and solve no more.</figcaption>
+<a class="open" href="assets/img/pareto.webp"><img src="assets/img/pareto.webp" width="1700" height="1101" loading="lazy" alt="Scatter plot of tasks solved against cost of one full run, from under 1 dollar to over 1000. A line joins the best agents at each price, from GPT-5-Nano at 11 percent to GPT-5.2 at 63 percent. Several expensive agents lie far below the line."></a>
+<p class="credit">Picture: <a href="https://arxiv.org/abs/2601.11868">Terminal-Bench</a> (Merrill, Shaw, Carlini and others, 2026), <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. <a href="assets/img/pareto.webp">Full size</a></p>
+</figure>
+
+
+<h2 id="8"><span class="no">8</span>Working recipe: from question to decision</h2>
+<ol>
+<li><strong>Name the decision.</strong> “Release the new prompt if it is at least 5 points better and not more expensive.”</li>
+<li><strong>Collect tasks</strong> from real use, including the ones where the right action is to refuse.</li>
+<li><strong>Write the check</strong> on the final state. Then on the reply, if the reply matters.</li>
+<li><strong>Test the check.</strong> A correct solution must pass, and useless agents must score near zero.</li>
+<li><strong>Fix the protocol</strong> and write it down before you run anything.</li>
+<li><strong>Use Result 3</strong> to see whether you have enough tasks.</li>
+<li><strong>Run both agents on the same tasks,</strong> and report the lead with its margin and the cost.</li>
+<li><strong>Read some failures</strong> before you decide.</li>
+</ol>
+<div class="result"><p><strong>Worked example.</strong> The shop follows the recipe with 400 tasks, half of them refusals.</p>
+<ul>
+<li><strong>Floor.</strong> Doing nothing scores 0% after the reply check was added. Refunding everybody scores 50%.</li>
+<li><strong>Scores.</strong> The old prompt passes 268 (67%). The new one passes 296 (74%). Both are above the floor.</li>
+<li><strong>Disagreements.</strong> Only the new one solves 52. Only the old one solves 24. Check: 52 − 24 = 28 = 296 − 268.</li>
+<li><strong>Lead.</strong> 28/400 = 7 points. The margin is 1.96 × √(76 − 28²/400)/400 ≈ 4.2 points.</li>
+<li><strong>Cost.</strong> $0.04 a task for both.</li>
+<li><strong>Failures.</strong> 15 of the 24 lost tasks are customers who wrote in Spanish.</li>
+</ul>
+<p>The new prompt is better, by somewhere between 3 and 11 points. It has also broken something, and only reading the failures showed it. Fix that, run again, then release.</p></div>
+
+<h2 id="9"><span class="no">9</span>What the speaker recommends</h2>
+<p>These are John Yang’s opinions, from someone who has built several benchmarks.</p>
+<ul class="advice">
+<li><strong>Ask “who cares?”</strong> Yang asks this even about the CodeClash benchmark, which Yang helped to build. Agents that compete at programming games are fun to watch, but why should anybody want that skill? <span class="src">[<a href="https://youtu.be/_iVIugwpiUI?t=4474">video 74:34</a>]</span></li>
+<li><strong>Write down what must stay fixed.</strong> Attempts, time, how an agent says it has finished, and how runs are combined. It takes half a page in a paper, and without it nobody can compare. <span class="src">[<a href="https://youtu.be/_iVIugwpiUI?t=2989">video 49:49</a>]</span></li>
+<li><strong>Do not train for the number.</strong> A model pushed hard towards one benchmark can get worse at everything else, even at saying hello. <span class="src">[<a href="https://youtu.be/_iVIugwpiUI?t=1856">video 30:56</a>]</span></li>
+<li><strong>Make it easy to run.</strong> SWE-bench was not popular in its first months, because checking the answers was so inconvenient. <span class="src">[<a href="https://youtu.be/_iVIugwpiUI?t=4613">video 76:53</a>]</span></li>
+<li><strong>Start hard, and expect it to wear out.</strong> Once agents reach 70 to 90%, a benchmark says less, and it is time for the next one. <span class="src">[<a href="https://youtu.be/_iVIugwpiUI?t=4399">video 73:19</a>]</span></li>
+</ul>
+
+<h2 id="10"><span class="no">10</span>Common mistakes</h2>
+<ul>
+<li><strong>Comparing scores from different protocols.</strong> <em>Instead:</em> match the attempts and limits, or run it yourself.</li>
+<li><strong>Making tasks hard but pointless.</strong> A strange puzzle says little about real work. <em>Instead:</em> start from real requests.</li>
+<li><strong>Trusting the check untested.</strong> <em>Instead:</em> try a correct solution and a useless agent first.</li>
+<li><strong>Reporting “3 points better”.</strong> <em>Instead:</em> say “3 ± 5.8 points, on 500 tasks”.</li>
+</ul>
+
+<h2 id="11"><span class="no">11</span>Takeaways</h2>
+<ul>
+<li>A benchmark is a <strong>task formulation</strong> (statement, environment, verification) plus an <strong>evaluation protocol</strong>.</li>
+<li>Grade the <strong>final state</strong>, and compare the score with the <strong>floor</strong>.</li>
+<li>The seven good properties <strong>pull against each other</strong>, and they fade with time.</li>
+<li>Every score has a <strong>margin</strong>. Halving it takes four times as many tasks. Pairing the tasks is cheaper.</li>
+<li>Believe a score that is <strong>fair, reproducible, transparent and honest</strong>.</li>
+</ul>
+
+<h2 id="12"><span class="no">12</span>Papers for later</h2>
+<p>These are the readings behind this lecture. What each one shows, and why it matters here, will be added later.</p>
+<ul>
+<li><a href="https://arxiv.org/abs/2507.02825">Establishing Best Practices for Building Rigorous Agentic Benchmarks</a></li>
+<li><a href="https://ofir.io/How-to-Build-Good-Language-Modeling-Benchmarks/">How to Build Good Language Modeling Benchmarks</a></li>
+<li><a href="https://arxiv.org/abs/2402.14992">tinyBenchmarks</a></li>
+</ul>
+<p class="sources"><strong>Sources.</strong> The two halves, the seven properties and the four habits are from the lecture. The shop, the word “floor”, Results 1 to 4 and all of the shop’s numbers are my additions. The results are standard statistics.</p>
+</main>
+<div class="turn"><a href="12.html">Lecture 12: Data Selection and Quality</a><a href="14.html">Lecture 14: Fireside Chat with Andrew Ng</a></div>
+<script>
+(() => {
+// Shared by every interactive figure. A scene is a pure function of its state; only the state is tweened,
+// so a new target can interrupt a move halfway.
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const $ = (id) => document.getElementById(id);
+const smooth = (u) => { const g = (x) => 1 / (1 + Math.exp(-10 * (x - 0.5))); return (g(u) - g(0)) / (g(1) - g(0)); };
+function mix(a, b, u) {
+  if (typeof b === 'number') return typeof a === 'number' ? a + (b - a) * u : b;
+  if (Array.isArray(b)) return b.map((v, i) => mix(a[i], v, u));
+  if (b && typeof b === 'object') return Object.fromEntries(Object.keys(b).map((k) => [k, mix(a[k], b[k], u)]));
+  return b;
+}
+function scene(draw, start) {
+  let now = start, frame = 0;
+  return (to, ms = 900) => {
+    cancelAnimationFrame(frame);
+    if (still.matches || !ms) { draw(now = to); return; }
+    const from = now, t0 = performance.now();
+    const tick = (t) => {
+      const u = Math.min(1, Math.max(0, (t - t0) / ms));
+      draw(now = u === 1 ? to : mix(from, to, smooth(u)));
+      if (u < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+  };
+}
+function tabs(list, onPick) {
+  const all = [...list.querySelectorAll('[role="tab"]')];
+  const pick = (tab, focus) => {
+    all.forEach((t) => { const on = t === tab; t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; $(t.getAttribute('aria-controls')).hidden = !on; });
+    if (focus) tab.focus();
+    onPick(all.indexOf(tab));
+  };
+  all.forEach((t, i) => {
+    t.addEventListener('click', () => pick(t));
+    t.addEventListener('keydown', (e) => {
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault(); pick(all[(to + all.length) % all.length], true);
+    });
+  });
+  pick(all[0]);
+}
+// Buttons that swap the example inside one figure. Text for one example is marked data-case, with the button's value.
+function examples(group, onPick) {
+  const buttons = [...group.querySelectorAll('button')], cases = group.closest('figure').querySelectorAll('[data-case]');
+  buttons.forEach((b) => b.addEventListener('click', () => {
+    buttons.forEach((o) => o.setAttribute('aria-pressed', o === b));
+    cases.forEach((c) => { c.hidden = c.dataset.case !== b.value; });
+    onPick(+b.value);
+  }));
+}
+
+const SIZES = [50, 100, 200, 500, 1000, 2000], svg = $('gap-svg');
+const margin = (p, n) => 1.96 * Math.sqrt(p * (1 - p) / n) * 100;
+const X = (v) => 130 + v * 4.2, Z = (v) => 270 + v * 6.5; // pass rate 0..100, lead -20..40
+const draw = ({ a, b, ma, mb, md }) => {
+  const line = (y, x0, x1) => `<path d="M${x0} ${y}H${x1}M${x0} ${y - 9}v18M${x1} ${y - 9}v18" fill="none" stroke="var(--ink)" stroke-width="2.5"/>`;
+  const row = (y, name, v, m, cls) => `<text x="0" y="${y + 8}">${name}</text><rect x="130" y="${y - 18}" width="420" height="36" fill="#f1f1f1"/><rect x="130" y="${y - 18}" width="${v * 4.2}" height="36" class="${cls}" opacity=".55"/>${line(y, X(v - m), X(v + m))}<text x="562" y="${y + 8}">${Math.round(v)}%</text>`;
+  const d = a - b, clear = d - md > 0;
+  svg.innerHTML = row(30, 'Agent A', a, ma, 'g1') + row(84, 'Agent B', b, mb, 'g2')
+    + `<path class="axis" d="M130 214H550"/><path d="M${Z(0)} 150V224" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="5 5"/><text x="0" y="190">Lead</text>${line(182, Z(d - md), Z(d + md))}<circle cx="${Z(d)}" cy="182" r="9" class="${clear ? 'g3' : 'miss'}"/>`
+    + `<text x="${Z(0)}" y="250" text-anchor="middle">0</text>` + [-20, 20, 40].map((v) => `<text x="${Z(v)}" y="250" text-anchor="middle" class="small">${String(v).replace('-', '−')}</text>`).join('');
+};
+const state = () => { const n = SIZES[+$('tasks').value], a = 70, b = 70 - $('lead').value, ma = margin(a / 100, n), mb = margin(b / 100, n); return { a, b, ma, mb, md: Math.hypot(ma, mb) }; };
+const go = scene(draw, state());
+const update = (ms) => {
+  const n = SIZES[+$('tasks').value].toLocaleString('en-US'), s = state(), d = s.a - s.b;
+  $('lead-out').textContent = d; $('tasks-out').textContent = n; $('tasks').setAttribute('aria-valuetext', n + ' tasks');
+  $('gap-say').textContent = `With ${n} tasks, the lead is ${d} ± ${s.md.toFixed(1)} points. ${d > s.md ? 'Zero is outside the margin, so the lead is probably real.' : 'It could be zero.'}`;
+  go(s, ms);
+};
+['lead', 'tasks'].forEach((id) => $(id).addEventListener('input', () => update(250)));
+update(0);
+
+})();
+</script>
+</body>
+</html>

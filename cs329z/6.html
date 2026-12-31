@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lecture 6: Agent Design Patterns</title>
+<meta name="description" content="CS 329Z notes. Lecture 6: Agent Design Patterns.">
+<script src="assets/page.js"></script>
+<link rel="stylesheet" href="assets/page.css">
+</head>
+<body>
+<header id="top">
+<p class="course"><a href="index.html">CS 329Z study notes</a><span><a href="https://web.stanford.edu/class/cs329z/slides/lecture06.pdf">Slides</a><a href="https://youtu.be/JC_pLC5EX_w">Video</a></span></p>
+<h1>Lecture 6: Agent Design Patterns<br>Workflows, Agent Loops, and Context</h1>
+</header>
+<nav id="contents" data-page="6" aria-label="Contents">
+<a class="top" href="#top">Lecture 6: Agent Design Patterns</a>
+<ol>
+<li><span class="no">1</span><a href="#1">Who decides the next step</a></li>
+<li><span class="no">2</span><a href="#2">Five workflow patterns</a></li>
+<li><span class="no">3</span><a href="#3">Think, act, look, repeat</a></li>
+<li><span class="no">4</span><a href="#4">Better actions, fewer calls</a></li>
+<li><span class="no">5</span><a href="#5">Keeping the context small</a></li>
+<li><span class="no">6</span><a href="#6">Case study: Pi</a></li>
+<li><span class="no">7</span><a href="#7">Common mistakes</a></li>
+<li><span class="no">8</span><a href="#8">Read next</a></li>
+</ol>
+<details class="figures" open><summary>Figures</summary><ul><li><a href="#context">1. What the model sees</a></li></ul></details>
+</nav>
+<main>
+<p>A design pattern is a shape that keeps turning up in good solutions. It gives you a starting point and a name to use with your team, and you still have to adapt it. This lecture collects the patterns behind most agent systems: who decides the next step, how the model reasons and acts, and what goes into its context window.</p>
+
+<h2 id="1"><span class="no">1</span>Who decides the next step</h2>
+<div class="definition"><p><span class="name">Definition (Workflow and agent).</span> In a <strong>workflow</strong>, your code decides what happens next, and the model fills in individual steps. In an <strong>agent</strong>, the model looks at what happened so far and decides the next step itself.</p></div>
+<p>Take a support ticket. A workflow classifies it, looks up the matching policy and drafts a reply, always in that order. An agent gets tools and works on the ticket until it thinks the problem is solved. The workflow is easier to predict and debug. The agent can handle a ticket nobody planned for. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture06.pdf#page=9">slides 9–12</a>]</span></p>
+<p><mark>If you can write the steps down in advance, write them in code.</mark></p>
+
+<h2 id="2"><span class="no">2</span>Five workflow patterns</h2>
+<p>These names come from Anthropic’s guide to building agents. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture06.pdf#page=14">slides 14–20</a>]</span></p>
+<div class="scroll"><table>
+<tr><th>Pattern</th><th>What happens</th><th>Use it when</th></tr>
+<tr><td>Prompt chaining</td><td>Each call works on the output of the one before.</td><td>The task splits into fixed steps.</td></tr>
+<tr><td>Routing</td><td>A first call sorts the input and sends it to the right prompt or model.</td><td>Inputs fall into clear groups, or easy ones can go to a cheap model.</td></tr>
+<tr><td>Parallelization</td><td>Several calls run at once, on different parts or on the same input to take a vote.</td><td>Parts are independent, or one answer is not reliable enough.</td></tr>
+<tr><td>Orchestrator and workers</td><td>One model splits the task and hands out the pieces.</td><td>You cannot know the pieces in advance.</td></tr>
+<tr><td>Evaluator and optimizer</td><td>One call writes, another criticizes, and they repeat.</td><td>The criticism is specific and the writer can act on it.</td></tr>
+</table></div>
+<p>Parallelization and orchestrator-workers look alike. The difference is who makes the split: your code, or a model at run time. Real systems mix the patterns. STORM, which researches and writes Wikipedia-style articles, uses parts of four of them. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture06.pdf#page=22">slides 22–25</a>]</span></p>
+
+<h2 id="3"><span class="no">3</span>Think, act, look, repeat</h2>
+<p><strong>ReAct</strong> is the basic agent loop. The model writes a short thought, takes one action, reads the result (the <em>observation</em>), and starts again. The thought lets it notice that a search failed and try another. On the question set HotpotQA, prompting the same model with thoughts scored 27.4 against 25.7 without them. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture06.pdf#page=33">slides 33–36</a>]</span></p>
+<p>The gain from prompting was small. The ReAct loop did best after the model was trained on examples of it, and training models to act as agents is now normal.</p>
+<p><strong>Reflexion</strong> adds a second loop around the first. After a failed attempt, the model writes down what went wrong, and that note is in the context for the next attempt. Keeping the notes helped more than keeping only a record of the past attempt. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture06.pdf#page=37">slides 37–40</a>]</span></p>
+<p>Reflexion needs a signal that the attempt failed, such as a failing test. Without one, asking a model to check itself can hurt. In one study, GPT-4 Turbo got 91.5% on school maths problems. After it was asked to review its answers it got between 88.0% and 91.0%, depending on the wording. <mark>Reflection works when something outside the model says what is wrong.</mark> The lecture adds that this result is older than reasoning models, which correct themselves better. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture06.pdf#page=41">slides 41–42</a>]</span></p>
+
+<h2 id="4"><span class="no">4</span>Better actions, fewer calls</h2>
+<p>In plain ReAct, every tool call costs a full model call. Two ideas reduce that.</p>
+<p><strong>Write actions as code.</strong> Suppose the task is to find the cheapest of four countries for buying a phone. With JSON tool calls, the model must look up the rate, the price and the shipping for each country, one call at a time. With <strong>CodeAct</strong> it writes one Python loop over the four countries and calls <code>min</code>. In the paper, code actions had a success rate up to 20% higher than the alternatives, and usually took fewer turns. The cost is that you now run code written by a model, so it needs a sandbox. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture06.pdf#page=43">slides 43–46</a>]</span></p>
+<p><strong>Plan first, then run.</strong> <strong>ReWOO</strong> writes the whole plan in one call, with placeholders such as <code>#E1</code> for results that do not exist yet. The tools fill them in, and a last call writes the answer. <strong>LLMCompiler</strong> also works out which steps are independent, runs those in parallel, and can plan again if a result changes things. Its authors report up to 3.7 times lower latency than ReAct. A fixed plan is weaker when an early result should change the later steps. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture06.pdf#page=47">slides 47–52</a>]</span></p>
+
+<h2 id="5"><span class="no">5</span>Keeping the context small</h2>
+<p>A model call has no memory of the last one. The harness sends the whole history again each time, so a long run gets slower and more expensive with every step. Models also find facts less reliably in a very long context. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture06.pdf#page=57">slides 57–59</a>]</span></p>
+<div class="definition"><p><span class="name">Definition (Context management).</span> Deciding, before each model call, which parts of the history the model will see. The goal is to keep what the task needs, such as goals, constraints and progress, and drop the rest.</p></div>
+<p>The lecture gives five patterns, and most systems combine several. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture06.pdf#page=61">slides 61–71</a>]</span></p>
+<ul>
+<li><strong>Event log.</strong> Save everything that happens, unchanged. Build each prompt from the log. What you leave out of a prompt is then hidden, not lost.</li>
+<li><strong>Offloading.</strong> Write facts to a file or a memory store, and read them back when needed.</li>
+<li><strong>Observation masking.</strong> Replace old tool outputs with a short placeholder. Keep the thoughts and actions.</li>
+<li><strong>Compaction.</strong> Ask a model to summarize the old part of the conversation, and continue from the summary.</li>
+<li><strong>Isolation.</strong> Give a side task to a subagent with its own context, and take back only its answer. Skill files are a related idea: the model sees a one-line description, and opens the full instructions only if it needs them.</li>
+</ul>
+<p>Masking looks crude, but tool outputs made up about 84% of the tokens of a typical coding agent’s turn. In that study, masking halved the cost of the untouched agent and solved about as many tasks as summaries did. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture06.pdf#page=66">slides 66–68</a>]</span></p>
+<figure class="live" id="context"><figcaption><strong>Figure 1 (What the model sees).</strong> An agent with a 1,000-token prompt adds 300 tokens of thought and action, and 1,500 tokens of tool output, on every turn. Move to a later call and compare three ways of building its context.</figcaption>
+<div class="slide js-only"><label for="call">Model call: <output id="call-out">12</output></label><input type="range" id="call" min="1" max="20" value="12"></div>
+<svg id="context-svg" class="plain" viewBox="0 0 640 316" role="img" aria-label="Tokens in the context under three strategies"></svg>
+<p id="context-say" class="js-only" role="status" style="min-height:4.7em;margin:.6rem 0 0"></p>
+<p class="general"><strong>In general.</strong> If nothing is removed, each call is longer than the last, so the total grows with the square of the number of calls. Masking keeps the last two outputs. Compaction summarizes the oldest four turns into 600 tokens whenever six have piled up.</p>
+</figure>
+<div class="result"><p><strong>Worked example (my example).</strong> Use the agent in the figure and count what it sends over 20 calls.</p>
+<ul>
+<li><strong>Keep everything.</strong> The prompt is sent 20 times, which is 20,000 tokens. The first turn is sent 19 times, the second 18 times, and so on: 190 turns of 1,800 tokens, or 342,000. The total is 362,000.</li>
+<li><strong>Mask old outputs.</strong> The prompt and the thoughts stay: 20,000 + 190 × 300 = 77,000. Only 37 full outputs are sent, which is 55,500, plus 153 placeholders of 20 tokens, about 3,000. The total is about 135,600.</li>
+</ul>
+<p>Masking sends 63% fewer tokens. The bill may fall by less, because providers charge less for a prompt whose beginning has not changed since the last call, and masking changes it.</p></div>
+
+<h2 id="6"><span class="no">6</span>Case study: Pi</h2>
+<p>Pi is a small open-source harness, and it shows how few patterns you need. It runs a ReAct loop with four tools: read, write, edit and bash. It manages context with an event log, skill files and compaction. The log is a tree, so you can go back to an earlier message and take another branch. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture06.pdf#page=77">slides 77–82</a>]</span></p>
+<p>It leaves out subagents, plan mode, to-do lists and permission checks. The last one matters: Pi can do whatever the account that started it can do, so run it somewhere you can afford to lose.</p>
+
+<h2 id="7"><span class="no">7</span>Common mistakes</h2>
+<ul>
+<li><strong>Building an agent for a fixed procedure.</strong> You pay for flexibility you do not use, and debugging gets harder.</li>
+<li><strong>Letting a model grade itself with no outside check.</strong> Give it a test result, a search result or an error message.</li>
+<li><strong>Summarizing away the constraints.</strong> “Do not touch the database” is short and easy to lose in a summary. Keep rules in the fixed part of the prompt.</li>
+</ul>
+
+<h2 id="8"><span class="no">8</span>Read next</h2>
+<ul>
+<li><a href="https://www.anthropic.com/engineering/building-effective-agents">Building Effective AI Agents</a> (Anthropic). Read this one first. It is short, and it is the source of the five workflow patterns.</li>
+<li><a href="https://arxiv.org/abs/2210.03629">ReAct</a>. The paper behind the loop that most agents still use.</li>
+<li><a href="https://www.langchain.com/blog/context-engineering-for-agents">Context Engineering</a> (LangChain). Sorts context tricks into writing, selecting, compressing and isolating.</li>
+<li><a href="https://arxiv.org/abs/2402.01030">Executable Code Actions Elicit Better LLM Agents</a>. The CodeAct paper, with the phone example.</li>
+</ul>
+</main>
+<div class="turn"><a href="5.html">Lecture 5: Frameworks and Orchestration</a><a href="7.html">Lecture 7: Agent Memory</a></div>
+<script>
+(() => {
+// Shared by every interactive figure. A scene is a pure function of its state; only the state is tweened,
+// so a new target can interrupt a move halfway.
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const $ = (id) => document.getElementById(id);
+const smooth = (u) => { const g = (x) => 1 / (1 + Math.exp(-10 * (x - 0.5))); return (g(u) - g(0)) / (g(1) - g(0)); };
+function mix(a, b, u) {
+  if (typeof b === 'number') return typeof a === 'number' ? a + (b - a) * u : b;
+  if (Array.isArray(b)) return b.map((v, i) => mix(a[i], v, u));
+  if (b && typeof b === 'object') return Object.fromEntries(Object.keys(b).map((k) => [k, mix(a[k], b[k], u)]));
+  return b;
+}
+function scene(draw, start) {
+  let now = start, frame = 0;
+  return (to, ms = 900) => {
+    cancelAnimationFrame(frame);
+    if (still.matches || !ms) { draw(now = to); return; }
+    const from = now, t0 = performance.now();
+    const tick = (t) => {
+      const u = Math.min(1, Math.max(0, (t - t0) / ms));
+      draw(now = u === 1 ? to : mix(from, to, smooth(u)));
+      if (u < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+  };
+}
+function tabs(list, onPick) {
+  const all = [...list.querySelectorAll('[role="tab"]')];
+  const pick = (tab, focus) => {
+    all.forEach((t) => { const on = t === tab; t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; $(t.getAttribute('aria-controls')).hidden = !on; });
+    if (focus) tab.focus();
+    onPick(all.indexOf(tab));
+  };
+  all.forEach((t, i) => {
+    t.addEventListener('click', () => pick(t));
+    t.addEventListener('keydown', (e) => {
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault(); pick(all[(to + all.length) % all.length], true);
+    });
+  });
+  pick(all[0]);
+}
+// Buttons that swap the example inside one figure. Text for one example is marked data-case, with the button's value.
+function examples(group, onPick) {
+  const buttons = [...group.querySelectorAll('button')], cases = group.closest('figure').querySelectorAll('[data-case]');
+  buttons.forEach((b) => b.addEventListener('click', () => {
+    buttons.forEach((o) => o.setAttribute('aria-pressed', o === b));
+    cases.forEach((c) => { c.hidden = c.dataset.case !== b.value; });
+    onPick(+b.value);
+  }));
+}
+
+const PROMPT = 1000, THINK = 300, OUT = 1500, HOLD = 20, NOTE = 600;
+// Tokens in call n, as [prompt, summary, thoughts and actions, tool output]
+const all = (n) => [PROMPT, 0, THINK * (n - 1), OUT * (n - 1)];
+const mask = (n) => { const full = Math.min(n - 1, 2); return [PROMPT, 0, THINK * (n - 1), OUT * full + HOLD * (n - 1 - full)]; };
+const live = (k) => (k < 6 ? k : 2 + (k - 6) % 4); // turns still in full after k turns
+const compact = (n) => { const k = n - 1, t = live(k); return [PROMPT, k < 6 ? 0 : NOTE, THINK * t, OUT * t]; };
+const sum = (a) => a.reduce((x, y) => x + y, 0);
+// Each summary is an extra call that reads the prompt, the old summary and six full turns.
+const extra = (n) => { let s = 0; for (let k = 6; k <= n - 1; k += 4) s += PROMPT + (k > 6 ? NOTE : 0) + 6 * (THINK + OUT); return s; };
+const total = (f, n) => { let s = 0; for (let i = 1; i <= n; i++) s += sum(f(i)); return s; };
+const svg = $('context-svg'), W = 520 / 35200, fmt = (v) => Math.round(v).toLocaleString('en-US');
+const FILL = ['class="miss"', 'class="g3"', 'class="g1"', 'class="g2"'];
+const draw = (s) => {
+  const row = (y, name, parts) => {
+    let x = 0;
+    const bars = parts.map((v, i) => { const w = v * W, r = `<rect x="${x}" y="${y + 12}" width="${w}" height="34" ${FILL[i]}/>`; x += w; return r; }).join('');
+    return `<text x="0" y="${y}">${name}</text>${bars}<text x="${x + 10}" y="${y + 37}">${fmt(sum(parts))}</text>`;
+  };
+  const key = (x, i, t) => `<rect x="${x}" y="284" width="18" height="18" ${FILL[i]}/><text x="${x + 25}" y="301" class="small">${t}</text>`;
+  svg.innerHTML = row(24, 'Keep everything', s.all) + row(112, 'Mask old outputs', s.mask) + row(200, 'Compact old turns', s.compact)
+    + key(0, 0, 'prompt') + key(116, 1, 'summary') + key(250, 2, 'thought, action') + key(446, 3, 'tool output');
+};
+const state = () => { const n = +$('call').value; return { all: all(n), mask: mask(n), compact: compact(n) }; };
+const go = scene(draw, state());
+const update = (ms) => {
+  const n = +$('call').value; $('call-out').textContent = n;
+  $('context-say').textContent = `Sent in total by call ${n}: ${fmt(total(all, n))} tokens keeping everything, ${fmt(total(mask, n))} with masking, and ${fmt(total(compact, n) + extra(n))} with compaction, counting the calls that write the summaries.`;
+  go(state(), ms);
+};
+$('call').addEventListener('input', () => update(250));
+update(0);
+
+})();
+</script>
+</body>
+</html>

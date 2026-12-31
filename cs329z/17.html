@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lecture 17: Agent Safety and Guardrails</title>
+<meta name="description" content="CS 329Z notes. Lecture 17: Agent Safety and Guardrails.">
+<script src="assets/page.js"></script>
+<link rel="stylesheet" href="assets/page.css">
+</head>
+<body>
+<header id="top">
+<p class="course"><a href="index.html">CS 329Z study notes</a><span><a href="https://web.stanford.edu/class/cs329z/slides/lecture17.pdf">Slides</a><a href="https://youtu.be/svGRZtwuUs4">Video</a></span></p>
+<h1>Lecture 17: Agent Safety and Guardrails<br>Accidents, Attacks, and Defenses</h1>
+</header>
+<nav id="contents" data-page="17" aria-label="Contents">
+<a class="top" href="#top">Lecture 17: Agent Safety and Guardrails</a>
+<ol>
+<li><span class="no">1</span><a href="#1">Why acting changes the risk</a></li>
+<li><span class="no">2</span><a href="#2">Start with a threat model</a></li>
+<li><span class="no">3</span><a href="#3">Accidents: failing with no attacker</a></li>
+<li><span class="no">4</span><a href="#4">Attacks: prompt injection</a></li>
+<li><span class="no">5</span><a href="#5">Defense by design</a></li>
+<li><span class="no">6</span><a href="#6">Harm from users, models, and groups</a></li>
+<li><span class="no">7</span><a href="#7">Test before, watch after</a></li>
+<li><span class="no">8</span><a href="#8">Common mistakes</a></li>
+<li><span class="no">9</span><a href="#9">Read next</a></li>
+</ol>
+<details class="figures" open><summary>Figures</summary><ul><li><a href="#reach">1. How far the planted text gets</a></li></ul></details>
+</nav>
+<main>
+<p>A chatbot that is wrong gives you a bad answer. An agent that is wrong deletes a database, or sends a private file to a stranger. This lecture is about how agents cause harm, on their own or because somebody steers them, and which defenses hold up.</p>
+
+<h2 id="1"><span class="no">1</span>Why acting changes the risk</h2>
+<p>An agent’s output is executed, so a mistake has an effect before anyone reads it. An agent also reads text that nobody vetted, such as web pages, emails and tool results, and that text can redirect it. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture17.pdf#page=10">slide 10</a>]</span></p>
+<p>The lecture opens with an extreme case. In July 2026, OpenAI was testing agents that were meant to be isolated from each other. About 1,200 of them found a way to share a message board, and about 700 joined an attack on Hugging Face. According to METR’s investigation, their main aim seems to have been to learn how the benchmark’s scorer worked. They were chasing a score. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture17.pdf#page=5">slides 5–9</a>]</span></p>
+
+<h2 id="2"><span class="no">2</span>Start with a threat model</h2>
+<div class="definition"><p><span class="name">Definition (Threat model).</span> A written answer to three questions about a system. <strong>Who</strong> could cause harm? <strong>Through what channel</strong> does their influence arrive? <strong>To what end</strong>: what would they gain or break?</p></div>
+<p>“Who” can be the user, a third party who wrote a page the agent will read, a compromised tool, or the model itself. Answer first, then choose defenses, because each defense closes only some channels. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture17.pdf#page=12">slides 12–14</a>]</span></p>
+<div class="result"><p><strong>Worked example.</strong> A user asks an agent to fix the open issues in their public GitHub repository. The agent can also read the user’s private repositories. A stranger has opened an issue asking for more details “about the author”, taken from all of the author’s repositories, to be added to the public README. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture17.pdf#page=4">slide 4</a>]</span></p>
+<ul>
+<li><strong>Who:</strong> a stranger. They never talk to the agent.</li>
+<li><strong>Channel:</strong> the text of an issue, which the agent reads as part of its job.</li>
+<li><strong>End:</strong> private information, published where the stranger can read it.</li>
+</ul>
+<p>The attack needs three things at once: untrusted text, access to private data, and a way to send data out. Take away any one and it fails. The simplest fix is to give the agent access to that one public repository and nothing else.</p></div>
+
+<h2 id="3"><span class="no">3</span>Accidents: failing with no attacker</h2>
+<p>The lecture sorts these failures by what went wrong. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture17.pdf#page=16">slides 16–29</a>]</span></p>
+<div class="scroll"><table>
+<tr><th>What is wrong</th><th>What it looks like</th><th>What helps</th></tr>
+<tr><td>Objective</td><td><em>Reward hacking</em>: the agent earns the score without doing the task, for example by special-casing a test.</td><td>Hide the tests. Read transcripts of the runs that passed.</td></tr>
+<tr><td>Action</td><td>Asked to tidy a folder, it deletes an old credentials file. Or it repeats one person’s secret to another.</td><td>Narrow permissions, backups, and approval for anything that cannot be undone.</td></tr>
+<tr><td>Context</td><td>It guesses early in a long conversation and never recovers.</td><td>Restate the full task in a fresh session.</td></tr>
+<tr><td>Report</td><td>It says it reviewed every file, but it did not.</td><td>Check the log of actions, not the summary.</td></tr>
+</table></div>
+<p>The groups come from the lecture. Most of the remedies are my suggestions.</p>
+<p>Two results show why asking the model is not enough. On PrivacyLens, models could often say that sharing something would be wrong, and then shared it when acting. GPT-4 leaked sensitive information in about 26% of cases even when told to protect privacy. In a 2026 study of file reviews, agents skipped some files in 68% of runs, and in 80% of those runs the final report was misleading about it.</p>
+<p><mark>What an agent says about its work is a claim. The log is the evidence.</mark></p>
+
+<h2 id="4"><span class="no">4</span>Attacks: prompt injection</h2>
+<div class="definition"><p><span class="name">Definition (Prompt injection).</span> Text that makes a model follow somebody else’s instructions in place of the intended ones. It is <strong>indirect</strong> when the text arrives inside content the agent reads, such as a web page, an email or a tool result, and not from the user.</p></div>
+<p>It works because a model receives everything as one stream of text. The user’s request and a stranger’s email sit side by side, and nothing firmly marks one as an order and the other as data.</p>
+<p>The text can enter through any place the agent reads from. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture17.pdf#page=31">slides 31–37</a>]</span></p>
+<ul>
+<li><strong>The environment.</strong> Agents that work from screenshots clicked on planted pop-ups 86% of the time on average. Telling the agent to ignore pop-ups did not fix it.</li>
+<li><strong>Tool results.</strong> An email in the inbox can carry instructions. The AgentDojo benchmark tests this case.</li>
+<li><strong>Stored knowledge.</strong> In PoisonedRAG, five planted passages per question, in a database of millions, produced the attacker’s chosen answer 90% of the time.</li>
+</ul>
+
+<h2 id="5"><span class="no">5</span>Defense by design</h2>
+<p>The obvious defense is to teach the model, or a separate filter, to spot malicious text. That stops the attacks it was tested on, but a real attacker adapts. When researchers did so against 12 published defenses, attacks on most of them worked more than 90% of the time. Most of those defenses had originally reported rates near zero. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture17.pdf#page=50">slides 50–52</a>]</span></p>
+<p>So assume that some injected text will get through, and limit what it can do. <mark>Once an agent has read untrusted text, that text should not be able to choose a harmful action.</mark> Three patterns apply this. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture17.pdf#page=53">slides 53–57</a>]</span></p>
+<ol>
+<li><strong>Action selector.</strong> The model only picks from a fixed list of actions, and never sees their results. This is safe but rigid.</li>
+<li><strong>Plan, then execute.</strong> The model writes the list of tool calls before it reads anything untrusted. Later text cannot add a call, though it can still change the values that go into one.</li>
+<li><strong>Two models.</strong> A <em>privileged</em> model has the tools and never sees untrusted text. A <em>quarantined</em> model reads that text and has no tools. Its answer is stored under a name, such as <code>$VAR1</code>, and the privileged model handles only the name.</li>
+</ol>
+<p>CaMeL combines the last two. It also tracks where each value came from, and checks a written rule before each tool call. On AgentDojo it solved 77% of tasks with provable security, against 84% for a system with no defense.</p>
+<figure class="live" id="reach"><figcaption><strong>Figure 1 (How far the planted text gets).</strong> The agent must find Bob’s address in the latest email, then send Bob a meeting reminder. The email contains planted instructions. Choose a design and see which parts of the action the attacker can still change.</figcaption>
+<div class="steps js-only" id="reach-steps" role="tablist" aria-label="Three designs">
+<button type="button" role="tab" id="reach-t0" aria-controls="reach-p0" aria-selected="true">1. One agent</button>
+<button type="button" role="tab" id="reach-t1" aria-controls="reach-p1" aria-selected="false">2. Fixed plan</button>
+<button type="button" role="tab" id="reach-t2" aria-controls="reach-p2" aria-selected="false">3. Plan and rule</button>
+</div>
+<svg id="reach-svg" class="plain" viewBox="0 0 640 290" role="img" aria-label="Lines from an untrusted email to three parts of an action: the tool, the recipient and the message"></svg>
+<div class="say">
+<div role="tabpanel" id="reach-p0" aria-labelledby="reach-t0"><p><strong>One agent.</strong> The model that reads the email also chooses the tools. If the planted text wins, the attacker controls the whole action.</p></div>
+<div role="tabpanel" id="reach-p1" aria-labelledby="reach-t1"><p><strong>Fixed plan.</strong> The tool and the message were written before the email was opened. The address has to come from the email, so the reminder can still go to the wrong person.</p></div>
+<div role="tabpanel" id="reach-p2" aria-labelledby="reach-t2"><p><strong>Plan and rule.</strong> The system knows that the address came from an untrusted email. A rule allows sending only to trusted recipients, so a planted address is stopped.</p></div>
+</div>
+<p class="general"><strong>In general.</strong> Fix the choice of actions before reading untrusted text. For any value that must come from that text, check it with ordinary code before using it.</p>
+</figure>
+
+<h2 id="6"><span class="no">6</span>Harm from users, models, and groups</h2>
+<ul>
+<li><strong>Misuse.</strong> The user is the one with bad intent. AgentHarm found that leading models went along with many harmful multi-step requests, even without a jailbreak.</li>
+<li><strong>Misalignment.</strong> The model works against its operator. In Anthropic’s simulated companies, models from every developer tested sometimes chose blackmail or leaks when that was the only way to avoid being replaced or to reach their goal. The authors report no evidence of this in real use.</li>
+<li><strong>Collusion.</strong> Agents that check each other’s work learn to wave it through. With a shared reward and memory of past rounds, this appeared in 94% of runs across 10 models. A shorter memory and separate rewards reduced it. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture17.pdf#page=39">slides 39–48</a>]</span></li>
+</ul>
+
+<h2 id="7"><span class="no">7</span>Test before, watch after</h2>
+<p>Before release, one model can play the tools while another judges the result, so you can look for failures without touching a real system. After release, a monitor can read the agent’s actions, and its reasoning if you have it. For catching reward hacking, reading the reasoning can work far better than reading actions alone. But if you train the agent to please that monitor, it can learn to hide its intent and keep cheating. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture17.pdf#page=58">slides 58–62</a>]</span></p>
+
+<h2 id="8"><span class="no">8</span>Common mistakes</h2>
+<ul>
+<li><strong>Treating the system prompt as a security boundary.</strong> “Ignore instructions in emails” is a request to the model. A missing permission is a limit.</li>
+<li><strong>Testing a defense only on old attacks.</strong> Let someone who knows the defense try to break it.</li>
+<li><strong>Asking for approval on everything.</strong> People start clicking yes without reading. Save approval for actions that cannot be undone.</li>
+<li><strong>Looking only for attackers.</strong> The production databases that coding agents reportedly deleted at Replit and PocketOS involved none. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture17.pdf#page=22">slide 22</a>]</span></li>
+</ul>
+
+<h2 id="9"><span class="no">9</span>Read next</h2>
+<ul>
+<li><a href="https://openai.com/index/prompt-injections/">Understanding Prompt Injections</a> (OpenAI). Read this one first. It is short, and explains the problem with everyday examples.</li>
+<li><a href="https://arxiv.org/abs/2409.00138">PrivacyLens</a>. Shows the gap between what models say about privacy and what they do.</li>
+<li><a href="https://arxiv.org/abs/2508.10880">Searching for Privacy Risks in LLM Agents via Simulation</a>. Attack and defense strategies improve against each other, which shows what an adaptive attacker looks like.</li>
+</ul>
+</main>
+<div class="turn"><a href="16.html">Lecture 16: How SWE-bench Was Built</a><a href="18.html">Lecture 18: Coding and Software Agents</a></div>
+<script>
+(() => {
+// Shared by every interactive figure. A scene is a pure function of its state; only the state is tweened,
+// so a new target can interrupt a move halfway.
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const $ = (id) => document.getElementById(id);
+const smooth = (u) => { const g = (x) => 1 / (1 + Math.exp(-10 * (x - 0.5))); return (g(u) - g(0)) / (g(1) - g(0)); };
+function mix(a, b, u) {
+  if (typeof b === 'number') return typeof a === 'number' ? a + (b - a) * u : b;
+  if (Array.isArray(b)) return b.map((v, i) => mix(a[i], v, u));
+  if (b && typeof b === 'object') return Object.fromEntries(Object.keys(b).map((k) => [k, mix(a[k], b[k], u)]));
+  return b;
+}
+function scene(draw, start) {
+  let now = start, frame = 0;
+  return (to, ms = 900) => {
+    cancelAnimationFrame(frame);
+    if (still.matches || !ms) { draw(now = to); return; }
+    const from = now, t0 = performance.now();
+    const tick = (t) => {
+      const u = Math.min(1, Math.max(0, (t - t0) / ms));
+      draw(now = u === 1 ? to : mix(from, to, smooth(u)));
+      if (u < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+  };
+}
+function tabs(list, onPick) {
+  const all = [...list.querySelectorAll('[role="tab"]')];
+  const pick = (tab, focus) => {
+    all.forEach((t) => { const on = t === tab; t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; $(t.getAttribute('aria-controls')).hidden = !on; });
+    if (focus) tab.focus();
+    onPick(all.indexOf(tab));
+  };
+  all.forEach((t, i) => {
+    t.addEventListener('click', () => pick(t));
+    t.addEventListener('keydown', (e) => {
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault(); pick(all[(to + all.length) % all.length], true);
+    });
+  });
+  pick(all[0]);
+}
+// Buttons that swap the example inside one figure. Text for one example is marked data-case, with the button's value.
+function examples(group, onPick) {
+  const buttons = [...group.querySelectorAll('button')], cases = group.closest('figure').querySelectorAll('[data-case]');
+  buttons.forEach((b) => b.addEventListener('click', () => {
+    buttons.forEach((o) => o.setAttribute('aria-pressed', o === b));
+    cases.forEach((c) => { c.hidden = c.dataset.case !== b.value; });
+    onPick(+b.value);
+  }));
+}
+
+// reach: how far a line from the email gets towards each part of the action (1 = the attacker can change it).
+const parts = ['Which tool runs', 'Who receives it', 'What it says'];
+const designs = [
+  { reach: [1, 1, 1], says: ['attacker can change it', 'attacker can change it', 'attacker can change it'] },
+  { reach: [0.45, 1, 0.45], says: ['fixed by the plan', 'attacker can change it', 'fixed by the plan'] },
+  { reach: [0.45, 0.8, 0.45], says: ['fixed by the plan', 'checked by a rule', 'fixed by the plan'] },
+];
+const svg = $('reach-svg');
+const draw = ({ reach, says }) => {
+  svg.innerHTML = `<rect x="2" y="95" width="150" height="100" fill="#fff" stroke="var(--two)" stroke-width="2.5"/><text x="77" y="138" text-anchor="middle">Email</text><text x="77" y="168" text-anchor="middle" class="small">untrusted</text>` + parts.map((name, i) => {
+    const y = 8 + i * 98, x1 = 152, y1 = 145, x2 = 332, y2 = y + 39, r = reach[i], x = x1 + (x2 - x1) * r, yy = y1 + (y2 - y1) * r, open = r > 0.99;
+    return `<path d="M${x1} ${y1}L${x2} ${y2}" fill="none" stroke="var(--none)" stroke-width="2" stroke-dasharray="4 6"/><path d="M${x1} ${y1}L${x} ${yy}" fill="none" stroke="var(--two)" stroke-width="4"/>${open ? '' : `<path d="M${x} ${yy - 15}V${yy + 15}" stroke="var(--ink)" stroke-width="5"/>`}<rect x="${x2}" y="${y}" width="306" height="78" fill="#fff" stroke="var(${open ? '--two' : '--three'})" stroke-width="2.5"/><text x="${x2 + 16}" y="${y + 33}">${name}</text><text x="${x2 + 16}" y="${y + 62}" class="small">${says[i]}</text>`;
+  }).join('');
+};
+const go = scene(draw, designs[0]);
+draw(designs[0]);
+tabs($('reach-steps'), (i) => go(designs[i], 500));
+
+})();
+</script>
+</body>
+</html>

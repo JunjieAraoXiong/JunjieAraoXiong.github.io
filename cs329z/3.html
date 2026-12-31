@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lecture 3: Retrieval-Augmented Generation</title>
+<meta name="description" content="CS 329Z notes. Lecture 3: Retrieval-Augmented Generation.">
+<script src="assets/page.js"></script>
+<link rel="stylesheet" href="assets/page.css">
+</head>
+<body>
+<header id="top">
+<p class="course"><a href="index.html">CS 329Z study notes</a><span><a href="https://web.stanford.edu/class/cs329z/slides/lecture03.pdf">Slides</a><a href="https://youtu.be/psLc-46GqY0">Video</a></span></p>
+<h1>Lecture 3: Retrieval-Augmented Generation<br>Chunks, Retrievers, Reranking, and Search as an Action</h1>
+</header>
+<nav id="contents" data-page="3" aria-label="Contents">
+<a class="top" href="#top">Lecture 3: Retrieval-Augmented Generation</a>
+<ol>
+<li><span class="no">1</span><a href="#1">Why look things up</a></li>
+<li><span class="no">2</span><a href="#2">Cutting documents into chunks</a></li>
+<li><span class="no">3</span><a href="#3">Three ways to match a question</a></li>
+<li><span class="no">4</span><a href="#4">Combine, then rerank</a></li>
+<li><span class="no">5</span><a href="#5">Testing the search on its own</a></li>
+<li><span class="no">6</span><a href="#6">Letting the agent search</a></li>
+<li><span class="no">7</span><a href="#7">Where it breaks</a></li>
+<li><span class="no">8</span><a href="#8">Common mistakes</a></li>
+<li><span class="no">9</span><a href="#9">Read next</a></li>
+</ol>
+<details class="figures" open><summary>Figures</summary><ul><li><a href="#chunks">1. Where the cut falls</a></li></ul></details>
+</nav>
+<main>
+<p>A language model knows what was in its training data. It does not know what changed yesterday, or what is in your company’s files. Retrieval-augmented generation looks up the relevant text first and lets the model answer from it. This lecture builds that pipeline, then hands the search over to the agent.</p>
+
+<h2 id="1"><span class="no">1</span>Why look things up</h2>
+<p>Ask a model which office hour is quietest and it can only guess. Give it the queue log and it can tell you that Thursday at 9 am has about three people waiting. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture03.pdf#page=10">slide 10</a>]</span></p>
+<div class="definition"><p><span class="name">Definition (Retrieval-augmented generation, RAG).</span> Finding passages related to a question in a collection of documents, adding them to the prompt, and having the model answer from them.</p></div>
+<p>You can then update the knowledge by changing a document instead of retraining. The answer can also point to its source. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture03.pdf#page=11">slide 11</a>]</span></p>
+<p>The pipeline has two halves. Ahead of time, you cut documents into pieces and index them. When a question arrives, you search the index, choose the best pieces, and generate an answer. <mark>If the search misses the evidence, the model cannot answer from it.</mark></p>
+
+<h2 id="2"><span class="no">2</span>Cutting documents into chunks</h2>
+<p>A chunk is the unit that gets searched and returned. For search by meaning, each chunk is turned into an <em>embedding</em>, a list of numbers placed so that texts with similar meanings lie close together. One chunk gets one embedding, so size matters. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture03.pdf#page=23">slides 23–25</a>]</span></p>
+<ul>
+<li><strong>Too small</strong>, and the chunk loses its context. “It grew by 3%” does not say what grew.</li>
+<li><strong>Too large</strong>, and one embedding has to stand for many topics, so it matches none of them well.</li>
+</ul>
+<p>The lecture suggests about 100 to 500 tokens, with neighbouring chunks sharing 10% to 20% of their text. You can also split at headings or sentences.</p>
+<figure class="live" id="chunks"><figcaption><strong>Figure 1 (Where the cut falls).</strong> A customer asks whether a yearly plan can be refunded. The answer is the sentence in bold. Change the chunk size and the overlap, and see whether any chunk holds the whole sentence. Sizes are in words to keep the example small.</figcaption>
+<div class="slide js-only"><label for="size">Chunk size: <output id="size-out">12</output> words</label><input type="range" id="size" min="8" max="48" value="12"></div>
+<div class="slide js-only"><label for="overlap">Overlap: <output id="overlap-out">0</output> words</label><input type="range" id="overlap" min="0" max="12" value="0"></div>
+<div style="background:#fff;border-radius:.3rem;padding:.75rem 1rem;margin:.6rem 0"><ol id="chunks-list" style="margin:0;font-size:1.0625rem;line-height:1.45"><li>Plans can be monthly or yearly. You can change your plan at any time from the billing page. <strong>Yearly plans can be refunded within 30 days of purchase.</strong> Monthly plans cannot be refunded. Refunds go back to the original card. Support replies to billing questions within two working days.</li></ol></div>
+<p id="chunks-say" aria-live="polite" style="margin:.6rem 0 0"></p>
+<p class="general"><strong>In general.</strong> A sentence of <i>L</i> words is sure to survive whole in some chunk only if the overlap is at least <i>L</i> − 1 words.</p>
+</figure>
+<p>A chunk can be whole and still be unclear. “The company’s revenue grew by 3% over the previous quarter” names neither the company nor the quarter. <em>Contextual retrieval</em> asks a model to write a short note for each chunk saying where it comes from, and adds that note before indexing. In <a href="https://www.anthropic.com/engineering/contextual-retrieval">Anthropic’s tests</a>, the share of searches whose top 20 missed the needed passage fell from 5.7% to 3.7%. Adding keyword search brought it to 2.9%. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture03.pdf#page=26">slides 26–29</a>]</span></p>
+<p>Some answers are not in any single chunk, such as the theme of a story. RAPTOR builds a tree of summaries over the chunks, so that a broad question can match a summary. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture03.pdf#page=32">slides 32–33</a>]</span></p>
+
+<h2 id="3"><span class="no">3</span>Three ways to match a question</h2>
+<p><strong>Match the words.</strong> BM25 scores a chunk by the query words it contains. Rare words count more, repeating a word helps less each time, and long chunks are marked down. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture03.pdf#page=41">slides 41–42</a>]</span></p>
+<p><strong>Match the meaning.</strong> A <em>dense</em> retriever embeds the question and every chunk, then finds the nearest chunks. Chunks are embedded in advance, so only the question is processed live. DPR, which learned this from pairs of questions and passages, beat BM25 on four of five datasets. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture03.pdf#page=43">slides 43–48</a>]</span></p>
+<p><strong>Read both together.</strong> A <em>cross-encoder</em> puts the question and one chunk through a model at the same time. It judges best, but nothing can be prepared in advance. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture03.pdf#page=50">slide 50</a>]</span></p>
+<p>ColBERT sits between the last two. It stores one vector per token instead of one per chunk. For each question token it finds the closest token in the chunk, then adds up those scores. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture03.pdf#page=51">slides 51–53</a>]</span></p>
+<div class="scroll"><table>
+<tr><th>Method</th><th>Good at</th><th>Weak at</th></tr>
+<tr><td>BM25</td><td>Exact terms: names, IDs, error codes</td><td>Other wording for the same thing</td></tr>
+<tr><td>Dense</td><td>Same meaning in other words</td><td>Rare exact strings</td></tr>
+<tr><td>ColBERT</td><td>Fine detail across a large collection</td><td>A much larger index</td></tr>
+<tr><td>Cross-encoder</td><td>Accuracy on a short list</td><td>Far too slow for a whole collection</td></tr>
+</table></div>
+<p>The speed gap is large. In the ColBERT paper, a full search took 62 ms with BM25 and 458 ms with ColBERT. A cross-encoder needed 10,700 ms just to score 1,000 passages. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture03.pdf#page=54">slide 54</a>]</span></p>
+<p>For dense search, indexes such as HNSW avoid comparing the question with every vector. They hop through a graph of neighbours, which is much faster and occasionally misses one. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture03.pdf#page=36">slides 36–37</a>]</span></p>
+
+<h2 id="4"><span class="no">4</span>Combine, then rerank</h2>
+<p>Keyword and dense search fail on different questions, so run both. This is <em>hybrid search</em>. Their scores are on different scales, so reciprocal rank fusion ignores the scores and uses positions. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture03.pdf#page=49">slide 49</a>]</span></p>
+<p class="eq">score of a chunk = sum over the lists of 1 / (60 + its rank in that list)</p>
+<div class="result"><p><strong>Worked example (my example).</strong> Someone asks “why does my upload fail with E-4012?”. Keyword search ranks A, B, C. Dense search ranks D, B, C.</p>
+<ul>
+<li><strong>A and D</strong> are each first in one list and absent from the other: 1/61 ≈ 0.0164.</li>
+<li><strong>B</strong> is second in both: 1/62 + 1/62 ≈ 0.0323.</li>
+<li><strong>C</strong> is third in both: 1/63 + 1/63 ≈ 0.0317.</li>
+</ul>
+<p>The order is B, C, then A and D together. Agreement between the lists beats a single first place. But suppose A is the only page about E-4012. It is now below two weaker pages, so a second look helps.</p></div>
+<p>That second look is <em>reranking</em>: a cross-encoder reads the question with each of the top candidates and sorts them again. <mark>Search wide with something cheap, then sort the short list with something careful.</mark></p>
+
+<h2 id="5"><span class="no">5</span>Testing the search on its own</h2>
+<p>When an answer is wrong, you need to know whether the search or the model failed. Score the search separately, on questions whose right passages you have marked. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture03.pdf#page=45">slides 45–46</a>]</span></p>
+<ul>
+<li><strong>Recall@k.</strong> The share of the relevant passages that appear in the top <i>k</i>.</li>
+<li><strong>MRR@k.</strong> The average of 1 / (rank of the first relevant passage).</li>
+</ul>
+<p>Use recall for the first search, because reranking cannot bring back what was never found. Use MRR to judge the final order.</p>
+
+<h2 id="6"><span class="no">6</span>Letting the agent search</h2>
+<p>The pipeline so far searches once, for every question, using the user’s own words. An agent can treat search as an action. It decides whether to search, what to ask, and whether the result is good enough. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture03.pdf#page=56">slide 56</a>]</span></p>
+<ul>
+<li><strong>Self-RAG</strong> trains the model to write special tokens that ask for a search and that grade the passages and its own answer.</li>
+<li><strong>CRAG</strong> adds a separate grader. If the passages look wrong, it rewrites the query and searches the web.</li>
+<li><strong>Search-R1</strong> uses reinforcement learning. The model may search several times while it reasons, and is rewarded for a correct final answer.</li>
+</ul>
+<p>This matters for questions with several steps, such as which of two people is older. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture03.pdf#page=57">slides 57–61</a>]</span> <mark>Agentic RAG makes retrieval a decision inside the loop instead of a fixed first step.</mark></p>
+
+<h2 id="7"><span class="no">7</span>Where it breaks</h2>
+<div class="scroll"><table>
+<tr><th>Where</th><th>What goes wrong</th><th>First thing to try</th></tr>
+<tr><td>Search</td><td>The passage is missing, out of date, or private to someone else</td><td>Measure recall, refresh the index, filter by permission before searching</td></tr>
+<tr><td>Reading</td><td>The passage is there but ignored, or sources disagree</td><td>Send fewer, better passages with their dates</td></tr>
+<tr><td>Loop</td><td>One bad search leads to another, or the agent never stops</td><td>Limit the searches and allow “not found”</td></tr>
+</table></div>
+<p>The failures come from the lecture. The fixes are my suggestions.</p>
+<p>A retrieved page can also contain instructions aimed at the agent, called <em>prompt injection</em>. Treat retrieved text as evidence, never as orders. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture03.pdf#page=63">slide 63</a>]</span></p>
+<p><a href="https://web.stanford.edu/class/cs329z/slides/lecture04.pdf#page=6">Lecture 4 opens</a> with two results that belong here. Models often use the start and end of a long input better than the middle, and sending more passages stops helping quite early. And a citation is generated text too. A 2023 study of four AI search engines found that only 74.5% of citations supported their sentence. <mark>A citation tells you where to check. It does not prove the claim.</mark></p>
+
+<h2 id="8"><span class="no">8</span>Common mistakes</h2>
+<ul>
+<li><strong>Changing the prompt when the search is at fault.</strong> Look at the retrieved passages first.</li>
+<li><strong>Using only embeddings.</strong> They can miss product codes and names that a keyword search finds at once.</li>
+<li><strong>Raising <i>k</i> until recall looks good.</strong> The model then has to find the answer among the extra passages.</li>
+</ul>
+
+<h2 id="9"><span class="no">9</span>Read next</h2>
+<ul>
+<li><a href="https://arxiv.org/abs/2005.11401">Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks</a>. Read this one first. It is the paper that named RAG, and it trains the retriever and the generator together.</li>
+<li><a href="https://arxiv.org/abs/2004.04906">Dense Passage Retrieval</a>. Explains how to train search by meaning, and compares it with BM25.</li>
+<li><a href="https://arxiv.org/abs/2004.12832">ColBERT</a>. Shows the middle road between one vector per passage and a full cross-encoder.</li>
+</ul>
+</main>
+<div class="turn"><a href="2.html">Lecture 2: LLMs for Builders</a><a href="4.html">Lecture 4: Tool Use and Function Calling</a></div>
+<script>
+(() => {
+// Shared by every interactive figure. A scene is a pure function of its state; only the state is tweened,
+// so a new target can interrupt a move halfway.
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const $ = (id) => document.getElementById(id);
+const smooth = (u) => { const g = (x) => 1 / (1 + Math.exp(-10 * (x - 0.5))); return (g(u) - g(0)) / (g(1) - g(0)); };
+function mix(a, b, u) {
+  if (typeof b === 'number') return typeof a === 'number' ? a + (b - a) * u : b;
+  if (Array.isArray(b)) return b.map((v, i) => mix(a[i], v, u));
+  if (b && typeof b === 'object') return Object.fromEntries(Object.keys(b).map((k) => [k, mix(a[k], b[k], u)]));
+  return b;
+}
+function scene(draw, start) {
+  let now = start, frame = 0;
+  return (to, ms = 900) => {
+    cancelAnimationFrame(frame);
+    if (still.matches || !ms) { draw(now = to); return; }
+    const from = now, t0 = performance.now();
+    const tick = (t) => {
+      const u = Math.min(1, Math.max(0, (t - t0) / ms));
+      draw(now = u === 1 ? to : mix(from, to, smooth(u)));
+      if (u < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+  };
+}
+function tabs(list, onPick) {
+  const all = [...list.querySelectorAll('[role="tab"]')];
+  const pick = (tab, focus) => {
+    all.forEach((t) => { const on = t === tab; t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; $(t.getAttribute('aria-controls')).hidden = !on; });
+    if (focus) tab.focus();
+    onPick(all.indexOf(tab));
+  };
+  all.forEach((t, i) => {
+    t.addEventListener('click', () => pick(t));
+    t.addEventListener('keydown', (e) => {
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault(); pick(all[(to + all.length) % all.length], true);
+    });
+  });
+  pick(all[0]);
+}
+// Buttons that swap the example inside one figure. Text for one example is marked data-case, with the button's value.
+function examples(group, onPick) {
+  const buttons = [...group.querySelectorAll('button')], cases = group.closest('figure').querySelectorAll('[data-case]');
+  buttons.forEach((b) => b.addEventListener('click', () => {
+    buttons.forEach((o) => o.setAttribute('aria-pressed', o === b));
+    cases.forEach((c) => { c.hidden = c.dataset.case !== b.value; });
+    onPick(+b.value);
+  }));
+}
+
+const BEFORE = 'Plans can be monthly or yearly. You can change your plan at any time from the billing page.'.split(' ');
+const FACT = 'Yearly plans can be refunded within 30 days of purchase.'.split(' ');
+const AFTER = 'Monthly plans cannot be refunded. Refunds go back to the original card. Support replies to billing questions within two working days.'.split(' ');
+const TEXT = [...BEFORE, ...FACT, ...AFTER], from = BEFORE.length, to = from + FACT.length;
+const update = () => {
+  const size = +$('size').value, slider = $('overlap');
+  slider.max = Math.min(12, size - 4); // a chunk must always move forward
+  const overlap = +slider.value, chunks = [];
+  for (let i = 0; ; i += size - overlap) { chunks.push([i, Math.min(TEXT.length, i + size)]); if (i + size >= TEXT.length) break; }
+  const whole = chunks.findIndex(([a, b]) => a <= from && b >= to);
+  $('size-out').textContent = size; $('overlap-out').textContent = overlap;
+  $('chunks-list').innerHTML = chunks.map(([a, b], i) => {
+    const words = TEXT.slice(a, b).map((w, j) => (a + j >= from && a + j < to ? `<strong>${w}</strong>` : w)).join(' ').replaceAll('</strong> <strong>', ' ');
+    return `<li style="background:${i === whole ? '#cbe3fb' : 'none'}">${words}</li>`;
+  }).join('');
+  const others = whole < 0 ? 0 : chunks[whole][1] - chunks[whole][0] - FACT.length;
+  $('chunks-say').textContent = whole < 0 ? 'The sentence is cut. No single chunk holds the whole answer.' : `Chunk ${whole + 1} holds the whole answer, along with ${others} other ${others === 1 ? 'word' : 'words'}.`;
+};
+['size', 'overlap'].forEach((id) => $(id).addEventListener('input', update));
+update();
+
+})();
+</script>
+</body>
+</html>

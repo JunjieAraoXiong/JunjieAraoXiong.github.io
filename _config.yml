@@ -24,6 +24,11 @@ defaults:
       path: "scale"
     values:
       sitemap: false
+  # CS 329Z notes follow the same direct-link convention.
+  - scope:
+      path: "cs329z"
+    values:
+      sitemap: false
 
 # Temporarily hide Projects while retaining the page source.
 exclude:

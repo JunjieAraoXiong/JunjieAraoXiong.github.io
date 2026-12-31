@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lecture 19: Proactive Agents</title>
+<meta name="description" content="CS 329Z notes. Lecture 19: Proactive Agents.">
+<script src="assets/page.js"></script>
+<link rel="stylesheet" href="assets/page.css">
+</head>
+<body>
+<header id="top">
+<p class="course"><a href="index.html">CS 329Z study notes</a><span><a href="https://web.stanford.edu/class/cs329z/slides/lecture19.pdf">Slides</a><a href="https://youtu.be/qGPH0rxoBwE">Video</a></span></p>
+<h1>Lecture 19: Proactive Agents<br>User Models and When to Interrupt</h1>
+</header>
+<nav id="contents" data-page="19" aria-label="Contents">
+<a class="top" href="#top">Lecture 19: Proactive Agents</a>
+<ol>
+<li><span class="no">1</span><a href="#1">From waiting to offering</a></li>
+<li><span class="no">2</span><a href="#2">Perceive: always on, mostly asleep</a></li>
+<li><span class="no">3</span><a href="#3">Model: turning screenshots into beliefs</a></li>
+<li><span class="no">4</span><a href="#4">Act: when is it worth interrupting?</a></li>
+<li><span class="no">5</span><a href="#5">Predict: what will you do next?</a></li>
+<li><span class="no">6</span><a href="#6">Judging a proactive agent</a></li>
+<li><span class="no">7</span><a href="#7">Privacy</a></li>
+<li><span class="no">8</span><a href="#8">Common mistakes</a></li>
+<li><span class="no">9</span><a href="#9">Read next</a></li>
+</ol>
+<details class="figures" open><summary>Figures</summary><ul><li><a href="#interrupt">1. Speak or stay quiet</a></li></ul></details>
+</nav>
+<main>
+<p>Most agents wait to be asked. A proactive agent notices that you might need something and offers it first. That sounds convenient until it interrupts you ten times an hour. This lecture covers how such an agent watches, what it learns about you, and how it decides whether to speak.</p>
+
+<h2 id="1"><span class="no">1</span>From waiting to offering</h2>
+<div class="definition"><p><span class="name">Definition (Proactive agent).</span> An agent that starts work or offers help without being asked, using what it has observed about the user. A <em>reactive</em> agent acts only after an explicit instruction.</p></div>
+<p>Suppose an email arrives asking for a meeting on Thursday at 3. With a reactive agent, you read the email, open the agent and ask it to schedule the meeting. A proactive agent sees the email and asks whether it should. You only have to say yes. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture19.pdf#page=6">slides 6–8</a>]</span></p>
+<p>The idea is old. In the 1990s, Eric Horvitz was already studying when software should step in. What is new is that language models can read messy evidence such as emails and screenshots, and can reach the apps where the work happens. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture19.pdf#page=5">slides 5, 9–13</a>]</span></p>
+<p>The lecture splits the job into four steps: <strong>perceive</strong> what the user is doing, <strong>model</strong> what they want, <strong>predict</strong> what comes next, and <strong>act</strong> or stay quiet. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture19.pdf#page=15">slide 15</a>]</span></p>
+
+<h2 id="2"><span class="no">2</span>Perceive: always on, mostly asleep</h2>
+<p>An always-on agent does not run without pause. It sleeps until something wakes it, does a short piece of work, saves what it learned, and sleeps again. Sleeping costs no tokens. The parts are simple. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture19.pdf#page=19">slides 19–20</a>]</span></p>
+<ul>
+<li>An <strong>inbox</strong> collects events, such as a new message.</li>
+<li><strong>Timers</strong> add events later, such as “check for a reply tomorrow”.</li>
+<li><strong>Memory</strong> carries facts from one run to the next.</li>
+<li><strong>Permissions</strong> check each tool call, because nobody is watching.</li>
+<li>An <strong>outbox</strong> holds what the user will see. A run may also end by saying nothing.</li>
+</ul>
+
+<h2 id="3"><span class="no">3</span>Model: turning screenshots into beliefs</h2>
+<div class="definition"><p><span class="name">Definition (General User Model, GUM).</span> A set of plain-language statements about a user, each with a confidence score, built by watching how the user works on their computer. For example: “is behind on slides for a talk”, confidence 0.6.</p></div>
+<p>For each new observation, language models do four jobs. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture19.pdf#page=25">slide 25</a>]</span></p>
+<ol>
+<li><strong>Audit.</strong> Describe the screen, and drop what should not be recorded, such as a bank statement.</li>
+<li><strong>Propose.</strong> Write new statements that the observation supports.</li>
+<li><strong>Retrieve.</strong> Find similar statements that are already stored.</li>
+<li><strong>Revise.</strong> Skip, merge or update them in the light of the new evidence.</li>
+</ol>
+<p>The last two steps stop the model from filling up with stale or conflicting beliefs. “Is excited to speak at a conference” may become “is attending the conference” when better evidence arrives.</p>
+<p>The confidence score is what makes the statements usable. In the paper’s test on participants’ emails, 76% of all statements were judged correct, and those with the highest confidence were all correct.</p>
+
+<h2 id="4"><span class="no">4</span>Act: when is it worth interrupting?</h2>
+<p>There are four possible outcomes. The agent speaks and it helps, or it speaks and it annoys. It stays quiet and you miss something useful, or it stays quiet and nothing was needed. GUMBO, an assistant built on GUM, gives each one a value. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture19.pdf#page=12">slides 12, 27</a>]</span></p>
+<ul>
+<li><i>P</i> is the chance that the suggestion is useful.</li>
+<li><i>B</i> is the benefit of a useful suggestion.</li>
+<li><i>C</i><sub>FP</sub> is the cost of a useless interruption (a false positive).</li>
+<li><i>C</i><sub>FN</sub> is the cost of staying quiet when help was wanted (a false negative).</li>
+</ul>
+<p>Speaking is worth <i>P</i>·<i>B</i> − (1 − <i>P</i>)·<i>C</i><sub>FP</sub> on average. Staying quiet is worth −<i>P</i>·<i>C</i><sub>FN</sub>. Set the two equal and solve for <i>P</i>, and you get the confidence at which speaking starts to pay:</p>
+<p class="eq"><i>P</i>* = <i>C</i><sub>FP</sub> / (<i>B</i> + <i>C</i><sub>FP</sub> + <i>C</i><sub>FN</sub>)</p>
+<p><mark>Interrupt only when your confidence is above a bar, and raise the bar when interruptions are costly.</mark></p>
+<div class="result"><p><strong>Worked example (my example).</strong> The agent is 60% sure that you want help scheduling a meeting. Say <i>B</i> = 5 and <i>C</i><sub>FN</sub> = 1.</p>
+<ul>
+<li><strong>You are reading email.</strong> An interruption is cheap, so <i>C</i><sub>FP</sub> = 3. The bar is 3 / (5 + 3 + 1) = 33%. Speaking is worth 0.6 × 5 − 0.4 × 3 = 1.8, and staying quiet is worth −0.6. The agent speaks.</li>
+<li><strong>You are presenting to a customer.</strong> Now <i>C</i><sub>FP</sub> = 14. The bar is 14 / 20 = 70%. Speaking is worth 0.6 × 5 − 0.4 × 14 = −2.6. The agent waits.</li>
+</ul>
+<p>The suggestion and the confidence are the same. Only the moment changed.</p></div>
+<figure class="live" id="interrupt"><figcaption><strong>Figure 1 (Speak or stay quiet).</strong> The blue line is the average value of speaking, and the red line is the value of staying quiet. They cross at the bar. The benefit <i>B</i> is fixed at 5. Raise the cost of a bad interruption and watch the bar move right.</figcaption>
+<div class="slide js-only"><label for="sure">Confidence <i>P</i>: <output id="sure-out">60</output>%</label><input type="range" id="sure" min="0" max="100" value="60"></div>
+<div class="slide js-only"><label for="annoy">Cost of a bad interruption: <output id="annoy-out">3</output></label><input type="range" id="annoy" min="0" max="15" value="3"></div>
+<div class="slide js-only"><label for="missed">Cost of a missed chance: <output id="missed-out">1</output></label><input type="range" id="missed" min="0" max="15" value="1"></div>
+<svg id="interrupt-svg" class="plain" viewBox="0 0 640 380" role="img" aria-label="Two straight lines against confidence: the value of speaking and the value of staying quiet. They cross at the bar."></svg>
+<p id="interrupt-say" aria-live="polite">At 60% confidence the agent is above the bar of 33%, so it speaks.</p>
+<p class="general"><strong>In general.</strong> The bar is <i>C</i><sub>FP</sub> / (<i>B</i> + <i>C</i><sub>FP</sub> + <i>C</i><sub>FN</sub>). A larger benefit or a more costly miss lowers it. A more costly interruption raises it.</p>
+</figure>
+<p>Real systems do not know these costs. GUMBO asks a language model to estimate them from the user model.</p>
+
+<h2 id="5"><span class="no">5</span>Predict: what will you do next?</h2>
+<p>Better timing needs a guess about what the user is about to do. <em>Next action prediction</em> takes recent screens and clicks and predicts the next events. No one has to label the answers. The agent makes a guess, waits, and sees what the user really does. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture19.pdf#page=32">slides 32–37</a>]</span></p>
+<p>LongNAP learns this way from 1,800 hours of phone use by 20 people. It looks up its past reasoning about the same user before it predicts. It beat the prompted baselines by 39%. Still, only about 17% of its predictions matched well with what the user did next, and 26% when it was confident. That is far from enough to act without asking.</p>
+
+<h2 id="6"><span class="no">6</span>Judging a proactive agent</h2>
+<p>Score two things separately: <strong>timing</strong> (was this a moment to help?) and <strong>content</strong> (was the help right?). A perfect answer at a bad moment is still a bad interruption. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture19.pdf#page=40">slides 40–45</a>]</span></p>
+<p>Timing is where models are weak. On ProactiveBench, GPT-4o had a recall of 98%, so it caught nearly every moment when help was wanted. Its precision was only 48%, so more than half of its offers were unwanted. <mark>An agent that always speaks has perfect recall, so look at precision first.</mark></p>
+<p>The fix the lecture shows is to learn from each user. Coco keeps a small observer running on the user’s own machine and wakes a second agent when help seems wanted. It learns from what people do with its offers: accept, dismiss, edit, or ask for something it missed. In a week-long study with 10 people, its F1 score for timing (a balance of precision and recall) rose from 0.199 to 0.515. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture19.pdf#page=46">slides 46–50</a>]</span></p>
+
+<h2 id="7"><span class="no">7</span>Privacy</h2>
+<p>To help more, the agent has to see more. That includes other people’s messages, and those people never agreed to it. It can also infer things you never told it, such as a health problem, and mention them to the wrong person. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture19.pdf#page=52">slides 52–55</a>]</span></p>
+<p>The defenses match the risks. Record as little as possible and keep it on the device. Remove other people’s details. Make sensitive topics opt-in. Ask before sharing anything. And treat text on the screen as untrusted, since an agent that reads everything also reads planted instructions.</p>
+
+<h2 id="8"><span class="no">8</span>Common mistakes</h2>
+<ul>
+<li><strong>Using one fixed confidence bar.</strong> The right bar depends on what the user is doing.</li>
+<li><strong>Counting only the offers people accepted.</strong> Count the dismissed and the missed ones too.</li>
+<li><strong>Treating a guess as a fact.</strong> Store the confidence with each belief, and let new evidence change it.</li>
+<li><strong>Acting when you should offer.</strong> A wrong suggestion costs a glance. A wrong action may not be reversible.</li>
+</ul>
+
+<h2 id="9"><span class="no">9</span>Read next</h2>
+<ul>
+<li><a href="https://arxiv.org/abs/2505.10831">Creating General User Models from Computer Use</a>. Read this one first. It covers the user model and the rule for interrupting.</li>
+<li><a href="https://arxiv.org/abs/2603.05923">Learning Next Action Predictors from Human-Computer Interaction</a>. How to learn to predict a user by watching and waiting.</li>
+<li><a href="https://github.com/openclaw/openclaw">OpenClaw</a>. An open-source personal agent, useful for seeing how the parts fit together in real code.</li>
+</ul>
+</main>
+<div class="turn"><a href="18.html">Lecture 18: Coding and Software Agents</a><a href="index.html">All lectures</a></div>
+<script>
+(() => {
+// Shared by every interactive figure. A scene is a pure function of its state; only the state is tweened,
+// so a new target can interrupt a move halfway.
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const $ = (id) => document.getElementById(id);
+const smooth = (u) => { const g = (x) => 1 / (1 + Math.exp(-10 * (x - 0.5))); return (g(u) - g(0)) / (g(1) - g(0)); };
+function mix(a, b, u) {
+  if (typeof b === 'number') return typeof a === 'number' ? a + (b - a) * u : b;
+  if (Array.isArray(b)) return b.map((v, i) => mix(a[i], v, u));
+  if (b && typeof b === 'object') return Object.fromEntries(Object.keys(b).map((k) => [k, mix(a[k], b[k], u)]));
+  return b;
+}
+function scene(draw, start) {
+  let now = start, frame = 0;
+  return (to, ms = 900) => {
+    cancelAnimationFrame(frame);
+    if (still.matches || !ms) { draw(now = to); return; }
+    const from = now, t0 = performance.now();
+    const tick = (t) => {
+      const u = Math.min(1, Math.max(0, (t - t0) / ms));
+      draw(now = u === 1 ? to : mix(from, to, smooth(u)));
+      if (u < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+  };
+}
+function tabs(list, onPick) {
+  const all = [...list.querySelectorAll('[role="tab"]')];
+  const pick = (tab, focus) => {
+    all.forEach((t) => { const on = t === tab; t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; $(t.getAttribute('aria-controls')).hidden = !on; });
+    if (focus) tab.focus();
+    onPick(all.indexOf(tab));
+  };
+  all.forEach((t, i) => {
+    t.addEventListener('click', () => pick(t));
+    t.addEventListener('keydown', (e) => {
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault(); pick(all[(to + all.length) % all.length], true);
+    });
+  });
+  pick(all[0]);
+}
+// Buttons that swap the example inside one figure. Text for one example is marked data-case, with the button's value.
+function examples(group, onPick) {
+  const buttons = [...group.querySelectorAll('button')], cases = group.closest('figure').querySelectorAll('[data-case]');
+  buttons.forEach((b) => b.addEventListener('click', () => {
+    buttons.forEach((o) => o.setAttribute('aria-pressed', o === b));
+    cases.forEach((c) => { c.hidden = c.dataset.case !== b.value; });
+    onPick(+b.value);
+  }));
+}
+
+const B = 5, svg = $('interrupt-svg');
+const X = (p) => 60 + 520 * p, Y = (v) => 24 + (B - v) * 14.5; // values run from +5 to -15
+const draw = ({ p, fp, fn }) => {
+  const bar = fp / (B + fp + fn), speak = p * B - (1 - p) * fp, quiet = -p * fn;
+  svg.innerHTML = `<path class="axis" d="M60 ${Y(0)}H580M60 ${Y(B)}V${Y(-15)}"/><text x="50" y="${Y(0) + 7}" text-anchor="end" class="small">0</text><text x="50" y="${Y(B) + 7}" text-anchor="end" class="small">5</text><text x="50" y="${Y(-15) + 7}" text-anchor="end" class="small">−15</text>`
+    + `<path d="M${X(bar)} ${Y(B)}V${Y(-15)}" stroke="var(--ink)" stroke-width="2" stroke-dasharray="5 6"/><text x="${Math.min(530, Math.max(95, X(bar)))}" y="350" text-anchor="middle">bar ${Math.round(100 * bar)}%</text>`
+    + `<path class="run a" d="M${X(0)} ${Y(-fp)}L${X(1)} ${Y(B)}" style="stroke-width:4"/><path class="run b" d="M${X(0)} ${Y(0)}L${X(1)} ${Y(-fn)}" style="stroke-width:4"/>`
+    + `<circle cx="${X(p)}" cy="${Y(speak)}" r="9" class="g1"/><circle cx="${X(p)}" cy="${Y(quiet)}" r="9" class="g2"/>`;
+};
+const state = () => ({ p: +$('sure').value / 100, fp: +$('annoy').value, fn: +$('missed').value });
+const go = scene(draw, state());
+const update = (ms) => {
+  const s = state(), bar = s.fp / (B + s.fp + s.fn), a = s.p * (B + s.fp + s.fn), P = Math.round(100 * s.p), R = Math.round(100 * bar);
+  ['sure', 'annoy', 'missed'].forEach((id) => { $(id + '-out').textContent = $(id).value; });
+  const gap = a - s.fp; // exact comparison of the two values, before rounding
+  $('interrupt-say').textContent = Math.abs(gap) < 1e-9 ? `At ${P}% confidence the agent is exactly at the bar, so speaking and staying quiet are worth the same.`
+    : `At ${P}% confidence the agent is ${gap > 0 ? 'above' : 'below'} the bar of ${R}%, so it ${gap > 0 ? 'speaks' : 'stays quiet'}.`;
+  go(s, ms);
+};
+['sure', 'annoy', 'missed'].forEach((id) => $(id).addEventListener('input', () => update(250)));
+update(0);
+
+})();
+</script>
+</body>
+</html>

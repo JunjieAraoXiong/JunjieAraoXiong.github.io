@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lecture 16: How SWE-bench Was Built</title>
+<meta name="description" content="CS 329Z notes. Lecture 16: How SWE-bench Was Built.">
+<script src="assets/page.js"></script>
+<link rel="stylesheet" href="assets/page.css">
+</head>
+<body>
+<header id="top">
+<p class="course"><a href="index.html">CS 329Z study notes</a><span><a href="https://youtu.be/heiGKFgvJvk">Video</a></span></p>
+<h1>Lecture 16: How SWE-bench Was Built<br>Turning GitHub History into a Benchmark</h1>
+</header>
+<nav id="contents" data-page="16" aria-label="Contents">
+<a class="top" href="#top">Lecture 16: How SWE-bench Was Built</a>
+<ol>
+<li><span class="no">1</span><a href="#1">Where the idea came from</a></li>
+<li><span class="no">2</span><a href="#2">How a bug report becomes a task</a></li>
+<li><span class="no">3</span><a href="#3">Most of the work was environments</a></li>
+<li><span class="no">4</span><a href="#4">Why a score of 2% was good news</a></li>
+<li><span class="no">5</span><a href="#5">After the release</a></li>
+<li><span class="no">6</span><a href="#6">Mined tasks or written tasks</a></li>
+<li><span class="no">7</span><a href="#7">Common mistakes</a></li>
+<li><span class="no">8</span><a href="#8">Read next</a></li>
+</ol>
+<details class="figures" open><summary>Figures</summary><ul><li><a href="#patch">1. Four patches, one set of tests</a></li></ul></details>
+</nav>
+<main>
+<p>SWE-bench asks a model to fix real bugs in real Python projects. In this session two of its creators, Carlos Jimenez and Alexander Wettig, explain how it was made. The host is John Yang, who built it with them and co-teaches this course. The idea took about a day and the rest took months. Most of the lessons are in the rest.</p>
+
+<h2 id="1"><span class="no">1</span>Where the idea came from</h2>
+<p>In the summer of 2023, models had begun to accept much longer inputs. The tests for that ability were mostly artificial, such as finding one planted sentence in a long document. Coding tests were small puzzles that fit on one screen. <span class="src">[<a href="https://youtu.be/heiGKFgvJvk?t=186">video 3:06</a>]</span> One of the team’s starting questions was what a model could do if a whole codebase fitted into its input. <span class="src">[<a href="https://youtu.be/heiGKFgvJvk?t=2850">video 47:30</a>]</span></p>
+<p>GitHub already held the answer sheet. A user reports a problem in an <em>issue</em>. A developer proposes a code change, called a <em>pull request</em> or PR, that fixes it. <mark>An issue and the PR that fixed it are a problem and its solution, written by people who were doing real work.</mark> <span class="src">[<a href="https://youtu.be/heiGKFgvJvk?t=367">video 6:07</a>]</span></p>
+<p>The paper’s dataset has 2,294 tasks from 12 Python projects. The authors did not know the internals of all these projects and could not have written the tasks themselves. The project histories supplied that expertise. <span class="src">[<a href="https://youtu.be/heiGKFgvJvk?t=1520">video 25:20</a>]</span></p>
+
+<h2 id="2"><span class="no">2</span>How a bug report becomes a task</h2>
+<p>A fix can be written in many ways, so comparing the model’s code with the developer’s code would reject good answers. SWE-bench runs tests instead. The useful PRs are the ones that also added or changed tests, because those tests describe what the fix should do. <span class="src">[<a href="https://youtu.be/heiGKFgvJvk?t=3457">video 57:37</a>]</span></p>
+<div class="definition"><p><span class="name">Definition (Fail-to-pass and pass-to-pass).</span> A <strong>fail-to-pass</strong> test fails before the developer’s fix and passes after it, so it checks that the bug is gone. A <strong>pass-to-pass</strong> test passes both before and after, so it checks that nothing else broke.</p></div>
+<div class="result"><p><strong>Worked example (my example).</strong> An issue says: “<code>filter_days(start, end)</code> returns an empty list when the end is before the start. It should raise an error.”</p>
+<ol>
+<li><strong>Rewind.</strong> Take the project as it was just before the fix.</li>
+<li><strong>Build the environment.</strong> Install the versions the project needed at that time.</li>
+<li><strong>Sort the tests.</strong> Run the PR’s tests before and after the developer’s fix. Two go from fail to pass, and three pass both times.</li>
+<li><strong>Give the model</strong> the issue and the old code. Do not show it the fix or the tests.</li>
+<li><strong>Grade.</strong> Apply the model’s change and run all five tests. The task is solved only if all five pass.</li>
+</ol></div>
+<figure class="live" id="patch"><figcaption><strong>Figure 1 (Four patches, one set of tests).</strong> The five tests from the example. Choose a patch to see which tests pass and whether the task counts as solved.</figcaption>
+<div class="steps js-only" id="patch-steps" role="tablist" aria-label="Patches">
+<button type="button" role="tab" id="patch-tab0" aria-controls="patch-p0" aria-selected="true">No change</button>
+<button type="button" role="tab" id="patch-tab1" aria-controls="patch-p1" aria-selected="false">Careless fix</button>
+<button type="button" role="tab" id="patch-tab2" aria-controls="patch-p2" aria-selected="false">Good fix</button>
+<button type="button" role="tab" id="patch-tab3" aria-controls="patch-p3" aria-selected="false">Other wording</button>
+</div>
+<svg id="patch-svg" class="plain" viewBox="0 0 640 372" role="img" aria-label="Results of two fail-to-pass tests and three pass-to-pass tests for the chosen patch"></svg>
+<div class="say">
+<p role="tabpanel" id="patch-p0" aria-labelledby="patch-tab0"><strong>No change.</strong> The bug is still there, so both fail-to-pass tests fail. The other three pass, which is why they cannot show that a bug was fixed.</p>
+<p role="tabpanel" id="patch-p1" aria-labelledby="patch-tab1"><strong>Careless fix.</strong> The patch raises an error when <code>end &lt;= start</code>. It should have used <code>&lt;</code>. The bug is gone, but asking for a single day now fails, and a pass-to-pass test catches it.</p>
+<p role="tabpanel" id="patch-p2" aria-labelledby="patch-tab2"><strong>Good fix.</strong> All five tests pass. The code does not have to look like the developer’s.</p>
+<p role="tabpanel" id="patch-p3" aria-labelledby="patch-tab3"><strong>Other wording.</strong> The patch raises the right error, but one test expects the developer’s exact message. The issue never gave that message, so good work is marked wrong. The test is at fault here.</p>
+</div>
+<p class="general"><strong>In general.</strong> A task is solved when every fail-to-pass test and every pass-to-pass test passes. That verdict is only as good as the tests.</p>
+</figure>
+
+<h2 id="3"><span class="no">3</span>Most of the work was environments</h2>
+<p>To run a three-year-old project, you need the libraries of three years ago. Some no longer installed. The team tried to include NumPy and struggled with its old C dependencies. If a test cannot run because a library is missing, is that a fail, or should the test be dropped? <span class="src">[<a href="https://youtu.be/heiGKFgvJvk?t=1217">video 20:17</a>]</span></p>
+<p>The advice from all three is to look closely at the data. Read what the model sees, one task at a time. Sometimes the task is impossible because something is missing, and no score will tell you that. <span class="src">[<a href="https://youtu.be/heiGKFgvJvk?t=2729">video 45:29</a>]</span> <mark>A failed task may be a broken environment, so check before you blame the model.</mark></p>
+<p>Coding agents would make this far faster today, the guests say. Wettig’s advice is to have them report to one place, open single examples yourself, and ask how each error was fixed, because an agent may “fix” a problem in a way that spoils the data. <span class="src">[<a href="https://youtu.be/heiGKFgvJvk?t=3517">video 58:37</a>]</span></p>
+
+<h2 id="4"><span class="no">4</span>Why a score of 2% was good news</h2>
+<p>The best model in the paper, Claude 2, solved 1.96% of the tasks. The team was pleased. With 0%, you cannot tell a hard benchmark from a broken one. With 2%, at least some tasks can be solved, so there is something to improve. <span class="src">[<a href="https://youtu.be/heiGKFgvJvk?t=731">video 12:11</a>]</span></p>
+<p>They also tested whether the difficulty was real. When they gave the model exactly the files that the developer had changed, the score went up. <span class="src">[<a href="https://youtu.be/heiGKFgvJvk?t=852">video 14:12</a>]</span> So finding the right code was part of the challenge.</p>
+<p>Two doubts remained.</p>
+<ul>
+<li><strong>Had models memorised the answers?</strong> The fixes were public, so the team worried about this from the start. Wettig says the low early scores suggested otherwise. Wettig adds that any public benchmark can be beaten by training on it. <span class="src">[<a href="https://youtu.be/heiGKFgvJvk?t=549">video 9:09</a>]</span></li>
+<li><strong>Were the tests fair?</strong> Some were not. SWE-bench Verified is a set of 500 tasks that human annotators checked, in an effort organised with OpenAI. <span class="src">[<a href="https://youtu.be/heiGKFgvJvk?t=3834">video 1:03:54</a>]</span> Yang describes the question as whether each test checks something you actually care about. <span class="src">[<a href="https://youtu.be/heiGKFgvJvk?t=3895">video 1:04:55</a>]</span></li>
+</ul>
+
+<h2 id="5"><span class="no">5</span>After the release</h2>
+<p>Few people used SWE-bench in its first months. Interest grew after Cognition released its coding agent Devin in March 2024. <span class="src">[<a href="https://youtu.be/heiGKFgvJvk?t=1821">video 30:21</a>]</span> Meanwhile the team fixed bugs, ran the leaderboard and moved the setup to Docker so that others could run it. One guest says such work took at least a year. <span class="src">[<a href="https://youtu.be/heiGKFgvJvk?t=2063">video 34:23</a>]</span></p>
+<p>Their next projects followed an order that one guest calls a nice sequence. <span class="src">[<a href="https://youtu.be/heiGKFgvJvk?t=2305">video 38:25</a>]</span></p>
+<ol>
+<li><strong>Benchmark.</strong> SWE-bench defined the problem.</li>
+<li><strong>Better baseline.</strong> SWE-agent let the model work in a terminal over many steps. Its paper reports 12.5% on SWE-bench.</li>
+<li><strong>Training data.</strong> SWE-smith generates new tasks by breaking working code. Its paper reports 50,000 tasks from 128 projects.</li>
+</ol>
+<p>The <em>harness</em>, the code around the model, changed too. Early models were trained to chat, so SWE-agent needed many prompts and safeguards. For example, deleting a file prints nothing when it works, and a model would take the silence for failure and delete again. <span class="src">[<a href="https://youtu.be/heiGKFgvJvk?t=2548">video 42:28</a>]</span> As models learned to use a terminal, much of that support could be removed. <span class="src">[<a href="https://youtu.be/heiGKFgvJvk?t=2487">video 41:27</a>]</span></p>
+
+<h2 id="6"><span class="no">6</span>Mined tasks or written tasks</h2>
+<div class="scroll"><table>
+<tr><th></th><th>Mined, like SWE-bench</th><th>Written, like Terminal-Bench</th></tr>
+<tr><td>Source</td><td>Work that people had already done</td><td>Experts who write tasks for the benchmark</td></tr>
+<tr><td>Strength</td><td>Large, varied and realistic</td><td>You can ask the author, and set strict standards</td></tr>
+<tr><td>Weakness</td><td>Tests were written for another purpose, and answers are public</td><td>Slower, and limited by who contributes</td></tr>
+</table></div>
+<p>Either way, ask where the signal comes from. Something outside the model has to say what is right. When models write both the tasks and the answers, that outside voice is easy to lose. <span class="src">[<a href="https://youtu.be/heiGKFgvJvk?t=3395">video 56:35</a>]</span></p>
+<p>On what to measure next, the guests offer ideas and not answers. One is the subtler side of working with people, where good evaluations are still missing. <span class="src">[<a href="https://youtu.be/heiGKFgvJvk?t=3094">video 51:34</a>]</span></p>
+
+<h2 id="7"><span class="no">7</span>Common mistakes</h2>
+<ul>
+<li><strong>Checking only that the bug is gone.</strong> Without pass-to-pass tests, a patch that breaks other features looks like a success.</li>
+<li><strong>Taking the evaluation for granted.</strong> Read tasks and trajectories yourself before you trust a total.</li>
+</ul>
+
+<h2 id="8"><span class="no">8</span>Read next</h2>
+<ul>
+<li><a href="https://arxiv.org/abs/2310.06770">SWE-bench</a>. Read this one first. Look for how the tasks were collected and filtered, now that you know what it cost.</li>
+<li><a href="https://arxiv.org/abs/2405.15793">SWE-agent</a>. Shows how much the design of the tools around a model can matter.</li>
+<li><a href="https://arxiv.org/abs/2504.21798">SWE-smith</a>. Turns the same idea into a way to make training data, with the setup work automated.</li>
+<li><a href="https://arxiv.org/abs/2601.11868">Terminal-Bench</a>. A useful contrast, with 89 tasks that come with solutions written by people.</li>
+</ul>
+</main>
+<div class="turn"><a href="15.html">Lecture 15: LLM as Judge</a><a href="17.html">Lecture 17: Agent Safety and Guardrails</a></div>
+<script>
+(() => {
+// Shared by every interactive figure. A scene is a pure function of its state; only the state is tweened,
+// so a new target can interrupt a move halfway.
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const $ = (id) => document.getElementById(id);
+const smooth = (u) => { const g = (x) => 1 / (1 + Math.exp(-10 * (x - 0.5))); return (g(u) - g(0)) / (g(1) - g(0)); };
+function mix(a, b, u) {
+  if (typeof b === 'number') return typeof a === 'number' ? a + (b - a) * u : b;
+  if (Array.isArray(b)) return b.map((v, i) => mix(a[i], v, u));
+  if (b && typeof b === 'object') return Object.fromEntries(Object.keys(b).map((k) => [k, mix(a[k], b[k], u)]));
+  return b;
+}
+function scene(draw, start) {
+  let now = start, frame = 0;
+  return (to, ms = 900) => {
+    cancelAnimationFrame(frame);
+    if (still.matches || !ms) { draw(now = to); return; }
+    const from = now, t0 = performance.now();
+    const tick = (t) => {
+      const u = Math.min(1, Math.max(0, (t - t0) / ms));
+      draw(now = u === 1 ? to : mix(from, to, smooth(u)));
+      if (u < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+  };
+}
+function tabs(list, onPick) {
+  const all = [...list.querySelectorAll('[role="tab"]')];
+  const pick = (tab, focus) => {
+    all.forEach((t) => { const on = t === tab; t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; $(t.getAttribute('aria-controls')).hidden = !on; });
+    if (focus) tab.focus();
+    onPick(all.indexOf(tab));
+  };
+  all.forEach((t, i) => {
+    t.addEventListener('click', () => pick(t));
+    t.addEventListener('keydown', (e) => {
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault(); pick(all[(to + all.length) % all.length], true);
+    });
+  });
+  pick(all[0]);
+}
+// Buttons that swap the example inside one figure. Text for one example is marked data-case, with the button's value.
+function examples(group, onPick) {
+  const buttons = [...group.querySelectorAll('button')], cases = group.closest('figure').querySelectorAll('[data-case]');
+  buttons.forEach((b) => b.addEventListener('click', () => {
+    buttons.forEach((o) => o.setAttribute('aria-pressed', o === b));
+    cases.forEach((c) => { c.hidden = c.dataset.case !== b.value; });
+    onPick(+b.value);
+  }));
+}
+
+const svg = $('patch-svg');
+const TESTS = ['Reversed dates give an error', 'Error text matches', 'Normal range works', 'One-day range works', 'No end date works'];
+const PATCHES = [[0, 0, 1, 1, 1], [1, 1, 1, 0, 1], [1, 1, 1, 1, 1], [1, 0, 1, 1, 1]];
+const Y = [76, 118, 208, 250, 292];
+const draw = ({ pass }) => {
+  const row = (name, i) => {
+    const v = pass[i], y = Y[i], ok = v > 0.5, grow = Math.abs(v - 0.5) * 2;
+    return `<text x="24" y="${y}">${name}</text><g opacity="${grow}"><circle cx="500" cy="${y - 8}" r="13" class="${ok ? 'g1' : 'g2'}"/><path d="${ok ? `M494 ${y - 8}l4.5 5l8 -10` : `M495 ${y - 13}l10 10m0 -10l-10 10`}" fill="none" stroke="#fff" stroke-width="2.5"/><text x="526" y="${y}">${ok ? 'passes' : 'fails'}</text></g>`;
+  };
+  const solved = pass.every((v) => v > 0.5);
+  svg.innerHTML = `<text x="0" y="32" class="small">Fail-to-pass: is the bug gone?</text><text x="0" y="164" class="small">Pass-to-pass: does the rest still work?</text>`
+    + TESTS.map(row).join('') + `<path class="axis" d="M0 318H640"/><text x="0" y="354" font-weight="700">${solved ? 'Solved: all five pass' : `Not solved: ${pass.filter((v) => v <= 0.5).length} of 5 fail`}</text>`;
+};
+const go = scene(draw, { pass: PATCHES[0] });
+let first = true;
+tabs($('patch-steps'), (i) => { go({ pass: PATCHES[i] }, first ? 0 : 450); first = false; });
+
+})();
+</script>
+</body>
+</html>

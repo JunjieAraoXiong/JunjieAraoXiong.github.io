@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lecture 8: Multi-Agent Systems</title>
+<meta name="description" content="CS 329Z notes. Lecture 8: Multi-Agent Systems.">
+<script src="assets/page.js"></script>
+<link rel="stylesheet" href="assets/page.css">
+</head>
+<body>
+<header id="top">
+<p class="course"><a href="index.html">CS 329Z study notes</a><span><a href="https://web.stanford.edu/class/cs329z/slides/lecture08.pdf">Slides</a><a href="https://youtu.be/TlX_ft_PQIM">Video</a></span></p>
+<h1>Lecture 8: Multi-Agent Systems<br>Orchestration, Coordination, and Failure</h1>
+</header>
+<nav id="contents" data-page="8" aria-label="Contents">
+<a class="top" href="#top">Lecture 8: Multi-Agent Systems</a>
+<ol>
+<li><span class="no">1</span><a href="#1">When more agents help</a></li>
+<li><span class="no">2</span><a href="#2">Four ways to arrange agents</a></li>
+<li><span class="no">3</span><a href="#3">Passing work and information</a></li>
+<li><span class="no">4</span><a href="#4">Keeping out of each other’s way</a></li>
+<li><span class="no">5</span><a href="#5">Why teams fail</a></li>
+<li><span class="no">6</span><a href="#6">A swarm that worked</a></li>
+<li><span class="no">7</span><a href="#7">Common mistakes</a></li>
+<li><span class="no">8</span><a href="#8">Read next</a></li>
+</ol>
+</nav>
+<main>
+<p>If one agent is good, several should be better. Sometimes they are, and often they are worse and cost more. This lecture explains when splitting work between agents pays, the common ways to arrange them, and why teams of agents fail.</p>
+
+<h2 id="1"><span class="no">1</span>When more agents help</h2>
+<div class="definition"><p><span class="name">Definition (Multi-agent system).</span> Several agents, each with its own context and its own loop, working on a shared task.</p></div>
+<p>Splitting has real benefits. Agents can work at the same time, each can have its own tools and instructions, and each context stays short and on topic. But every split adds coordination work: someone has to divide the task, pass information on, and fit the results together. Details get lost on the way. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture08.pdf#page=10">slides 10–12</a>]</span></p>
+<p>One study ran 260 combinations of models, tasks and arrangements, and compared teams with a single agent. The answer depended on the task. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture08.pdf#page=13">slides 13, 23</a>]</span></p>
+<div class="scroll"><table>
+<tr><th>Task</th><th>Shape of the work</th><th>Teams against one agent</th></tr>
+<tr><td>Financial analysis</td><td>Separate questions, such as revenue, costs and market</td><td>57% to 81% better</td></tr>
+<tr><td>Web research</td><td>Open search</td><td>35% worse to 9% better</td></tr>
+<tr><td>Crafting items in Minecraft</td><td>Each step depends on the last</td><td>39% to 70% worse</td></tr>
+</table></div>
+<p>The gain also shrinks when a single agent is already good at the task. So <mark>start with one strong agent, measure it, and add others only to fix a problem you can name</mark>. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture08.pdf#page=14">slide 14</a>]</span></p>
+<div class="result"><p><strong>Worked example (my example).</strong> A job has three parts. One agent needs 10 minutes and 40,000 tokens for each, so 30 minutes and 120,000 tokens in total.</p>
+<ul>
+<li><strong>A team of three.</strong> An orchestrator spends 3 minutes planning. The workers run at the same time for 10 minutes. Combining takes 4 minutes. Total: 17 minutes.</li>
+<li><strong>Its tokens.</strong> Each worker first reads a 10,000-token briefing, so the workers use 3 × 50,000. The orchestrator uses 25,000. Total: 175,000, which is 46% more.</li>
+<li><strong>If the parts must fit together.</strong> Suppose each worker matches the agreed interface 90% of the time. All three match only 0.9 × 0.9 × 0.9 ≈ 73% of the time. In the other 27%, somebody has to redo work.</li>
+</ul>
+<p>Three reports on three companies are worth splitting. Three functions that call each other probably are not.</p></div>
+
+<h2 id="2"><span class="no">2</span>Four ways to arrange agents</h2>
+<div class="scroll"><table>
+<tr><th>Arrangement</th><th>Who talks to whom</th><th>Trade-off</th></tr>
+<tr><td>Independent</td><td>Nobody. A last step combines or picks the results.</td><td>Cheap and parallel, but agents cannot learn from each other or catch errors.</td></tr>
+<tr><td>Orchestrator</td><td>Workers report to one lead agent.</td><td>One place to check the work, and one bottleneck.</td></tr>
+<tr><td>Swarm</td><td>Everyone, through messages or a shared board.</td><td>Good for wide exploration, hard to control.</td></tr>
+<tr><td>Hybrid</td><td>A lead agent, and workers may also talk directly.</td><td>Flexible, but needs clear rules about who decides.</td></tr>
+</table></div>
+<p>In the same study, a single agent and independent agents were the cheapest, and hybrid teams cost the most. Which of the middle two cost more changed with the model. Teams without a central check also passed on more errors. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture08.pdf#page=17">slides 17–24</a>]</span></p>
+
+<h2 id="3"><span class="no">3</span>Passing work and information</h2>
+<p>When one agent gives work to another, the first question is who stays in charge. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture08.pdf#page=36">slides 36–39</a>]</span></p>
+<ul>
+<li><strong>Handoff.</strong> The second agent takes over the conversation, along with its history. A front desk agent passes you to the refunds agent, who talks to you from then on.</li>
+<li><strong>Agent as a tool.</strong> The first agent asks a bounded question, gets an answer back, and stays in charge. A writing agent asks a fact checker about one claim.</li>
+</ul>
+<p>Use a handoff when the specialist should deal with the user. Use a tool call when one agent must combine several answers.</p>
+<p>Agents can also share a <strong>message board</strong>. In MetaGPT, agents with roles such as product manager, architect and engineer post structured documents to a common pool, and each reads only the kinds it needs. For agents built by different companies there is a protocol called <strong>A2A</strong>. Each agent publishes an <em>agent card</em> that says what it can do, and others send it tasks and get progress updates. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture08.pdf#page=40">slides 40–48</a>]</span></p>
+
+<h2 id="4"><span class="no">4</span>Keeping out of each other’s way</h2>
+<p>Communication is how agents exchange information. Coordination is about who does what, in which order, and who may change what. It needs some shared equipment. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture08.pdf#page=51">slides 51–63</a>]</span></p>
+<div class="definition"><p><span class="name">Definition (Task ledger).</span> A shared, up-to-date record of the goal, the plan, who is doing what, what is finished and what is stuck.</p></div>
+<ul>
+<li><strong>A ledger.</strong> In Magentic-One, the orchestrator keeps one, checks after each step whether progress was made, and writes a new plan when work stalls. An ordinary issue tracker can do the same job.</li>
+<li><strong>Separate workspaces.</strong> With a <em>git worktree</em>, each agent edits its own copy of the code on its own branch. This prevents overwriting, and moves the trouble to the merge.</li>
+<li><strong>Shared memory.</strong> Lessons and logs of the whole team, so the next run does not repeat a mistake.</li>
+</ul>
+<p>Good teams of agents also settle things in words before they start. They divide roles (“you write the parser”), divide resources (“I will only touch lines 68 to 84”), or negotiate one plan. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture08.pdf#page=65">slides 65–67</a>]</span></p>
+
+<h2 id="5"><span class="no">5</span>Why teams fail</h2>
+<p>Researchers read the records of many failed runs and sorted the causes into 14 types in three groups. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture08.pdf#page=71">slides 71–72</a>]</span></p>
+<ul>
+<li><strong>System design, 44.2%.</strong> Agents repeat steps, ignore the task description, or do not know when to stop.</li>
+<li><strong>Agents out of step with each other, 32.3%.</strong> They do something other than what they said, drift off the task, or do not ask when something is unclear.</li>
+<li><strong>Checking, 23.5%.</strong> The work ends too early, or is checked badly or not at all.</li>
+</ul>
+<p>The largest group is about how the system was set up. <mark>Clear tasks, a clear stopping rule and a real check at the end come before more agents.</mark></p>
+<p>CooperBench tested coordination directly. Two coding agents each got one feature to add to the same project, and the features could clash. Success was on average 30% lower than when one agent did both. The authors sorted the coordination failures into three causes. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture08.pdf#page=74">slides 74–76</a>]</span></p>
+<ul>
+<li><strong>Expectation, 42%.</strong> One agent said what it was doing, and the other carried on as if it had not.</li>
+<li><strong>Commitment, 32%.</strong> An agent did not do what it promised.</li>
+<li><strong>Communication, 26%.</strong> Messages were vague, late or missing.</li>
+</ul>
+<p>So in most of these cases the message was fine, and the trouble was what the agents did with it. Agents also behave alike. When a swarm was asked for individual, impressive projects, over half chose a ray tracer or a compiler. Ten copies of one model are not ten independent opinions. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture08.pdf#page=78">slide 78</a>]</span></p>
+
+<h2 id="6"><span class="no">6</span>A swarm that worked</h2>
+<p>At Anthropic, 16 agents wrote a C compiler in about 2,000 sessions, for about $20,000. There was no orchestrator. Each agent ran in a loop: claim a task by adding a file to a shared folder, work in its own copy, merge, release the claim. If two claimed the same task, Git rejected the second. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture08.pdf#page=84">slides 84–89</a>]</span></p>
+<p>It worked while there were many separate failing tests to choose from. Then the goal became compiling the Linux kernel, which is one big task. Every agent hit the same bug and overwrote the others’ fixes. The solution was to split it: compile most files with an existing compiler and only some with the new one, so that each agent had different files to fix.</p>
+
+<h2 id="7"><span class="no">7</span>Common mistakes</h2>
+<ul>
+<li><strong>Copying a company’s org chart.</strong> A “manager” and a “reviewer” add messages. They help only if they do something one agent could not.</li>
+<li><strong>Comparing a team with a weak single agent.</strong> Give the single agent the same total budget.</li>
+<li><strong>Handing over a task without its constraints.</strong> The next agent knows only what you pass on.</li>
+<li><strong>Trusting separate workspaces to fix coordination.</strong> Two branches can merge cleanly and still not work together. Test the merged result.</li>
+</ul>
+
+<h2 id="8"><span class="no">8</span>Read next</h2>
+<ul>
+<li><a href="https://arxiv.org/abs/2503.13657">Why Do Multi-Agent LLM Systems Fail?</a> Read this one first. The list of 14 failure types is a good checklist for your own system.</li>
+<li><a href="https://arxiv.org/abs/2512.08296">Towards a Science of Scaling Agent Systems</a>. The study behind the first table, with a rule for predicting which arrangement suits a task.</li>
+<li><a href="https://arxiv.org/abs/2308.08155">AutoGen</a>. An early framework that treats a multi-agent program as a conversation.</li>
+</ul>
+</main>
+<div class="turn"><a href="7.html">Lecture 7: Agent Memory</a><a href="9.html">Lecture 9: Optimizing Prompts and Weights</a></div>
+</body>
+</html>

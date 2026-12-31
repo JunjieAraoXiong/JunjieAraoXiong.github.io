@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lecture 5: Frameworks and Orchestration</title>
+<meta name="description" content="CS 329Z notes. Lecture 5: Frameworks and Orchestration.">
+<script src="assets/page.js"></script>
+<link rel="stylesheet" href="assets/page.css">
+</head>
+<body>
+<header id="top">
+<p class="course"><a href="index.html">CS 329Z study notes</a><span><a href="https://web.stanford.edu/class/cs329z/slides/lecture05.pdf">Slides</a><a href="https://youtu.be/q0Q-Hy8TTps">Video</a></span></p>
+<h1>Lecture 5: Frameworks and Orchestration<br>From a Script to a Run That Survives a Crash</h1>
+</header>
+<nav id="contents" data-page="5" aria-label="Contents">
+<a class="top" href="#top">Lecture 5: Frameworks and Orchestration</a>
+<ol>
+<li><span class="no">1</span><a href="#1">One small app, written by hand</a></li>
+<li><span class="no">2</span><a href="#2">What a framework takes off your hands</a></li>
+<li><span class="no">3</span><a href="#3">DSPy: say what, not how</a></li>
+<li><span class="no">4</span><a href="#4">LangGraph: draw the control flow</a></li>
+<li><span class="no">5</span><a href="#5">Harnesses: the loop, ready made</a></li>
+<li><span class="no">6</span><a href="#6">Durable execution</a></li>
+<li><span class="no">7</span><a href="#7">Retries</a></li>
+<li><span class="no">8</span><a href="#8">When a worker dies</a></li>
+<li><span class="no">9</span><a href="#9">See what happened</a></li>
+<li><span class="no">10</span><a href="#10">Working recipe: which layers do you need?</a></li>
+<li><span class="no">11</span><a href="#11">What the speaker recommends</a></li>
+<li><span class="no">12</span><a href="#12">Common mistakes</a></li>
+<li><span class="no">13</span><a href="#13">Takeaways</a></li>
+<li><span class="no">14</span><a href="#14">Papers for later</a></li>
+</ol>
+<details class="figures" open><summary>Figures</summary><ul><li><a href="#graph">1. One graph, two emails</a></li><li><a href="#interface">2. A harness, drawn</a></li><li><a href="#retry">3. One retry, on the server’s clock</a></li><li><a href="#crash">4. A worker dies</a></li></ul></details>
+</nav>
+<main>
+<div class="remark note"><p><strong>Big Picture.</strong> <mark>A framework writes the repetitive part of an agent for you. It does not decide what the agent should do, and it does not explain a failure.</mark> This lecture takes one small app and hands over one job at a time: the prompt, the control flow, the agent loop, and finally staying alive when a machine dies.</p></div>
+
+<div class="remark note"><p><strong>Main terms.</strong></p>
+<div class="scroll"><table>
+<tr><td>Signature</td><td>the inputs and outputs of one model call, with types</td></tr>
+<tr><td>State</td><td>the shared record that the steps read and change</td></tr>
+<tr><td>Harness</td><td>the code around a model that makes it an agent</td></tr>
+<tr><td>Activity</td><td>one step that can fail</td></tr>
+<tr><td>History</td><td>the saved log of what started, finished and was returned</td></tr>
+<tr><td><i>w</i>, <i>m</i></td><td>the first wait before a retry, and the most attempts allowed</td></tr>
+</table></div></div>
+
+<h2 id="1"><span class="no">1</span>One small app, written by hand</h2>
+<p><strong>The calendar app.</strong> An email arrives: “Lab meeting on Thursday at 3 pm in room 210.” The app should find the event in it, pick an emoji, add the event to a calendar, and send a reminder later. This is the lecture’s own demo, and we will use it all the way through.</p>
+<p>By hand it is four lines:</p>
+<pre><code>details = ask_model("Find the event in: " + email)
+emoji = ask_model("Pick an emoji for: " + details)
+calendar.add(details, emoji)
+sleep_until(reminder_time); send_reminder()</code></pre>
+<p>It works on the first try and then breaks in four different ways.</p>
+<ol>
+<li><strong>Shape.</strong> One day the model answers “Thursday 3pm”, the next day “15:00, Thu”. The calendar accepts neither.</li>
+<li><strong>Order.</strong> Some emails contain no event. The code picks an emoji for nothing.</li>
+<li><strong>Failure.</strong> The model provider is down for ten seconds, and the whole run is lost.</li>
+<li><strong>Sight.</strong> The calendar shows the wrong day, and you cannot see which step was wrong.</li>
+</ol>
+<p>None of these is about calendars. Every agent has them, which is why frameworks exist.</p>
+
+<h2 id="2"><span class="no">2</span>What a framework takes off your hands</h2>
+<div class="definition"><p><span class="name">Definition 1 (Framework).</span> A library that takes over a repeated part of building a system, and gives you a smaller set of things to write in its place.</p></div>
+<p>The lecture compares it with training a neural network. You could work out every derivative by hand. PyTorch does it for you, and you still have to know what a derivative is when the training goes wrong. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture05.pdf#page=4">slides 4–5</a>]</span></p>
+<p>The four tools in this lecture each take over a different problem from the list.</p>
+<div class="scroll"><table>
+<tr><th>Tool</th><th>You write</th><th>It handles</th><th>Problem</th></tr>
+<tr><td>DSPy</td><td>Inputs, outputs, a metric</td><td>The prompt</td><td>Shape</td></tr>
+<tr><td>LangGraph</td><td>State, steps, arrows</td><td>Running the steps</td><td>Order</td></tr>
+<tr><td>Harness</td><td>A task, extra tools</td><td>The agent loop</td><td>Order, when the model decides</td></tr>
+<tr><td>Temporal</td><td>Steps that can fail</td><td>Saving, retrying, resuming</td><td>Failure</td></tr>
+</table></div>
+<p>Tracing tools handle the last one, sight. <mark>These are layers, not rivals.</mark> The lecture’s last demo runs DSPy modules inside Temporal steps.</p>
+
+<h2 id="3"><span class="no">3</span>DSPy: say what, not how</h2>
+<p>A prompt mixes two things: <em>what</em> you want, and <em>how</em> to ask for it. The first belongs to your app. The second depends on the model and changes when the model does. DSPy separates them.</p>
+<div class="definition"><p><span class="name">Definition 2 (Signature, module, optimizer).</span> A <strong>signature</strong> lists the inputs and outputs of a model call and their types. A <strong>module</strong> is a way to carry out a signature. An <strong>optimizer</strong> changes the prompts or weights of a program to raise a metric.</p></div>
+<p>In words: the signature is <em>what</em>, the module is <em>how</em>, and the optimizer is <em>better</em>. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture05.pdf#page=22">slide 22</a>]</span></p>
+<p><strong>Back to the calendar.</strong> The first model call becomes:</p>
+<pre><code>class ExtractEvent(dspy.Signature):
+    """Extract event details from an email."""
+    email: str = dspy.InputField()
+    event_name: str | None = dspy.OutputField()
+    date: dt.date | None = dspy.OutputField()
+    start: dt.time | None = dspy.OutputField()
+
+extract = dspy.ChainOfThought(ExtractEvent)</code></pre>
+<p>Read it line by line. The email goes in. A name, a date and a time come out. <code>| None</code> says that an email may have no event. The date is a real date, not a sentence about one, so the shape problem is gone.</p>
+<p>The last line picks the module. <code>Predict</code> would ask directly. <code>ChainOfThought</code> asks the model to reason first. <code>ReAct</code> would give it tools and a loop. You can swap one for another without touching the signature. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture05.pdf#page=29">slides 29–34, 45–48</a>]</span></p>
+<div class="remark warning"><p><strong>Warning.</strong> A type fixes the shape, not the truth. The model can return a perfectly valid date that is the wrong Thursday.</p></div>
+<p>For that you need data and a metric. In the demo a small model got 11 of 20 test emails right. An optimizer was given 30 other emails and rewrote the instructions, and the same model then got 20 of 20. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture05.pdf#page=37">slides 37–44</a>]</span> Twenty emails is a small test, but the idea holds: <mark>once you have examples and a metric, improving a prompt becomes a search that a program can run.</mark> <a href="9.html">Lecture 9</a> explains how the search works.</p>
+
+<h2 id="4"><span class="no">4</span>LangGraph: draw the control flow</h2>
+<p>Now the second problem. What should happen when the email has no event? You could write an <code>if</code>. With three steps that is enough. With fifteen steps, loops and a person who must approve something, you want the flow written down in one place.</p>
+<div class="definition"><p><span class="name">Definition 3 (State graph).</span> A program made of three parts. The <strong>state</strong> is a shared record. A <strong>node</strong> is a function that reads the state and returns the fields it changed. An <strong>edge</strong> says which node runs next. A <strong>conditional edge</strong> is a function that looks at the state and picks the next node.</p></div>
+<pre><code>def route(state):
+    d = state["details"]
+    found = d.event_name and d.date and d.start
+    return "pick_emoji" if found else END
+
+builder.add_conditional_edges("extract", route)</code></pre>
+<p>Follow two emails through the same graph. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture05.pdf#page=53">slides 53–57, 66–72</a>]</span></p>
+<figure class="live" id="graph"><figcaption><strong>Figure 1 (One graph, two emails).</strong> Pick an email and move through the steps. The blue box is the node that is running. Below it is the state, which is all the next node can see.</figcaption>
+<div class="steps js-only" id="graph-tabs" role="tablist" aria-label="Which email arrives">
+<button type="button" role="tab" id="graph-t0" aria-controls="graph-p0" aria-selected="true">Has an event</button>
+<button type="button" role="tab" id="graph-t1" aria-controls="graph-p1" aria-selected="false">Has no event</button>
+</div>
+<div class="slide js-only"><label for="graph-step">Step <output id="graph-out">1</output></label><input type="range" id="graph-step" min="0" max="4" value="0"></div>
+<svg id="graph-svg" class="plain js-only" viewBox="0 0 560 206" role="img" aria-label="Graph with the nodes extract, pick emoji, add event and end. An edge goes from extract straight to end when no event is found."></svg>
+<div class="sheet js-only"><ol class="trace" id="graph-state" style="list-style:none;padding-left:0"></ol></div>
+<p id="graph-say" class="js-only" role="status" style="min-height:3.2em;margin:.6rem 0 0"></p>
+<div id="graph-p0" role="tabpanel" aria-labelledby="graph-t0"><p><strong>With an event:</strong> extract, pick_emoji, add_event, end.</p></div>
+<div id="graph-p1" role="tabpanel" aria-labelledby="graph-t1"><p><strong>With no event:</strong> extract, end. The emoji is never asked for.</p></div>
+<p class="general"><strong>In general.</strong> Nodes do the work, edges choose the order, and the state is the only thing that passes between them.</p>
+</figure>
+<p>Here ordinary Python picks the next node, so this is a <em>workflow</em> in the sense of <a href="1.html">Lecture 1</a>. To make an <em>agent</em>, let the model’s output pick. If it asked for a tool, go to a tools node and come back. If not, stop. The graph now contains a loop, and the model decides how many times to go round. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture05.pdf#page=58">slides 58, 73–75</a>]</span></p>
+<div class="remark checkpoint"><p><strong>Checkpoint.</strong> What is the smallest change that turns this graph into an agent? Change the conditional edge, so that the model’s output decides where it leads. The nodes can stay as they are.</p></div>
+
+<h2 id="5"><span class="no">5</span>Harnesses: the loop, ready made</h2>
+<p>If the model is going to pick the steps anyway, you may not want to draw a graph at all. You can start from a finished loop.</p>
+<div class="definition"><p><span class="name">Definition 4 (Agent harness).</span> The code around a model that turns it into an agent. It chooses the tools, builds the context for each call, runs the actions, and decides when to stop.</p></div>
+<p>In words: the model proposes, and the harness does everything else.</p>
+<figure class="pic" id="interface"><figcaption><strong>Figure 2 (A harness, drawn).</strong> SWE-agent puts a layer between the model and the computer. The commands are few and simple, and the answers are short. The people who built it found that this layer changes how well the same model works.</figcaption>
+<a class="open" href="assets/img/interface.webp"><img src="assets/img/interface.webp" width="1700" height="494" loading="lazy" alt="The model sends simple commands, such as search files and edit lines, through an interface to the computer. The computer’s output comes back through the same interface as short feedback written for the model."></a>
+<p class="credit">Picture: <a href="https://arxiv.org/abs/2405.15793">SWE-agent</a> (Yang, Jimenez, Wettig and others, 2024), <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. <a href="assets/img/interface.webp">Full size</a></p>
+</figure>
+<p> Three open-source harnesses answer the same questions differently. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture05.pdf#page=81">slides 81–84</a>]</span></p>
+<div class="scroll"><table>
+<tr><th>Question</th><th>mini-SWE-agent</th><th>OpenHands</th><th>Pi</th></tr>
+<tr><td>Which tools?</td><td>Only bash</td><td>A terminal that stays open</td><td>Read, write, edit, bash</td></tr>
+<tr><td>How is history kept?</td><td>One growing list</td><td>One file per event</td><td>A tree you can go back in</td></tr>
+<tr><td>What is left out?</td><td>Nearly everything</td><td>Less. It also stops after 4 identical repeats</td><td>Permission checks, plan mode, subagents</td></tr>
+</table></div>
+<p>There is no best row. A good harness balances success, cost, speed and how much control the user keeps, and the right balance depends on the job.</p>
+
+<h2 id="6"><span class="no">6</span>Durable execution</h2>
+<p>Now the third problem. The calendar app sleeps until the reminder is due. An agent may work for hours. In that time a rate limit is hit, a network call hangs, or the machine restarts. If the progress is only in memory, it is gone, together with every model call you paid for.</p>
+<div class="definition"><p><span class="name">Definition 5 (Durable execution).</span> Running a program so that the result of each finished step is saved outside the process. After a crash, another process carries on from the last saved step.</p></div>
+<p>How much does saving help? We can work it out.</p>
+<div class="result"><p><strong>Result 1 (Work lost in a crash).</strong> A run takes time <i>T</i>, and it crashes once, at a moment that is equally likely to be anywhere in the run. On average the lost work is</p>
+<p class="eq"><i>T</i> / 2 &nbsp; if nothing is saved</p>
+<p class="eq"><i>T</i> / (2<i>k</i>) &nbsp; if the run is <i>k</i> equal steps, each saved when it ends</p></div>
+<p><strong>Why.</strong> With nothing saved, you lose everything so far, which is half the run on average. With saved steps you lose only the part of the current step that was done, which is half a step on average, and a step takes <i>T</i>/<i>k</i>.</p>
+<p><strong>Plug in.</strong> A 60-minute run with nothing saved loses 60/2 = 30 minutes. Cut into 12 saved steps, it loses 60/(2 × 12) = 2.5 minutes.</p>
+<h3>Who does what</h3>
+<p>Temporal splits the program into roles. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture05.pdf#page=95">slides 95–98</a>]</span></p>
+<ul>
+<li>An <strong>activity</strong> is one step that can fail: a model call, a web request, a write to the calendar.</li>
+<li>A <strong>workflow</strong> is the code that calls the activities in order.</li>
+<li>A <strong>worker</strong> is your process. It takes work from a queue and runs it.</li>
+<li>The <strong>server</strong> keeps the queue and the <strong>history</strong>. It does not run your code.</li>
+</ul>
+<h3>How it resumes</h3>
+<p>A new worker cannot see the old worker’s variables. So it runs the workflow function again <em>from the first line</em>. When the code reaches an activity that already finished, Temporal hands back the saved result and does not run it. This is called <strong>replay</strong>. It reaches the point of the crash quickly, with all its variables filled in again.</p>
+<p>This explains the one strict rule. <mark>Workflow code must take the same path every time it is replayed.</mark> So it may not call a model, read the clock or draw a random number. Those go in activities, where the answer is recorded once and then reused.</p>
+<div class="remark intuition"><p><strong>Intuition.</strong> Think of a cook who writes each finished step on the wall. If the cook leaves, another reads the wall from the top, skips what is done, and continues. It works only if both follow the same recipe. A recipe that says “flip a coin” would send them different ways.</p></div>
+
+<h2 id="7"><span class="no">7</span>Retries</h2>
+<p>When an activity raises an error, the server schedules it again. Trying again at once would hit a struggling service even harder, so the wait doubles each time.</p>
+<pre><code>details = await workflow.execute_activity(
+    extract_event, email,
+    start_to_close_timeout=timedelta(minutes=1),
+    retry_policy=RetryPolicy(
+        initial_interval=timedelta(seconds=1),   # w
+        maximum_attempts=5))                     # m</code></pre>
+<div class="result"><p><strong>Result 2 (Total wait).</strong> If the first wait is <i>w</i> and each wait is twice the one before, then an activity that fails all <i>m</i> attempts has waited</p>
+<p class="eq"><i>w</i> + 2<i>w</i> + … + 2<sup><i>m</i>−2</sup><i>w</i> = <i>w</i>(2<sup><i>m</i>−1</sup> − 1)</p></div>
+<p><strong>Why.</strong> There is a wait between each pair of attempts, so <i>m</i> attempts have <i>m</i> − 1 waits. Doubling from <i>w</i>, they add up to one less than the next power of two, times <i>w</i>.</p>
+<p><strong>Plug in.</strong> With <i>w</i> = 1 second and <i>m</i> = 5, the waits are 1, 2, 4 and 8. The total is 1 × (2<sup>4</sup> − 1) = 15 seconds. After that the activity fails for good.</p>
+<p><strong>Back to the calendar.</strong> In the demo, picking the emoji fails twice with “503 Service Unavailable” and then works. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture05.pdf#page=108">slides 108–111</a>]</span> The waits are 1 and 2 seconds, so the run is about 3 seconds late. The email was read only once, because that step was already saved.</p>
+<figure class="pic" id="retry"><figcaption><strong>Figure 3 (One retry, on the server’s clock).</strong> Read from top to bottom. The first attempt fails at the red dot. After the waiting period, the server schedules the same activity again, and this time it completes.</figcaption>
+<a class="open" href="assets/img/retry.svg"><img src="assets/img/retry.svg" width="1260" height="1246" loading="lazy" alt="A timeline of one activity. It is scheduled and started, then fails. After a waiting period it is scheduled a second time, starts, and completes."></a>
+<p class="credit">Picture: <a href="https://github.com/temporalio/documentation">Temporal documentation</a>, MIT licence. <a href="assets/img/retry.svg">Full size</a></p>
+</figure>
+<div class="remark warning"><p><strong>Warning.</strong> Retrying helps when the problem goes away by itself. A malformed request fails the same way every time. Always set a limit, because without one Temporal keeps trying.</p></div>
+
+<h2 id="8"><span class="no">8</span>When a worker dies</h2>
+<p>An error is easy, because somebody reports it. A dead worker reports nothing. The server only notices that an answer has not come. That is the job of <code>start_to_close_timeout</code>: when one attempt takes longer than this, count it as failed and try again. A long activity can also send <em>heartbeats</em>, short “still alive” messages, so that a death is noticed sooner.</p>
+<figure class="live" id="crash"><figcaption><strong>Figure 4 (A worker dies).</strong> A workflow reads an email, adds the event, sleeps 20 seconds and sends a reminder. Choose when the worker dies, then move through the steps. Watch what is in the history when it happens.</figcaption>
+<div class="steps js-only" id="crash-tabs" role="tablist" aria-label="When the worker dies">
+<button type="button" role="tab" id="crash-tab0" aria-controls="crash-p0" aria-selected="true">Never</button>
+<button type="button" role="tab" id="crash-tab1" aria-controls="crash-p1" aria-selected="false">During the sleep</button>
+<button type="button" role="tab" id="crash-tab2" aria-controls="crash-p2" aria-selected="false">Just after the write</button>
+</div>
+<div class="slide js-only"><label for="crash-step">Step <output id="crash-out">1</output></label><input type="range" id="crash-step" min="0" max="6" value="0"></div>
+<div class="pair js-only" style="align-items:start;font-size:1.0625rem">
+<div style="flex:1.2;min-width:0"><strong>History on the server</strong><ol id="crash-log" style="margin:.3rem 0 0;padding-left:1.4em"></ol></div>
+<dl id="crash-now" style="display:block;flex:1;min-width:0;margin:0"></dl>
+</div>
+<p id="crash-say" class="js-only" role="status" style="min-height:6.2em;margin:.6rem 0 0"></p>
+<div id="crash-p0" role="tabpanel" aria-labelledby="crash-tab0"><p><strong>No crash.</strong> Every result is saved as soon as its step finishes.</p></div>
+<div id="crash-p1" role="tabpanel" aria-labelledby="crash-tab1"><p><strong>Death between steps is harmless.</strong> All finished work is in the history, and the timer is on the server.</p></div>
+<div id="crash-p2" role="tabpanel" aria-labelledby="crash-tab2"><p><strong>Death inside a step can repeat it.</strong> The event was written, but the server never heard, so the step runs again.</p></div>
+<p class="general"><strong>In general.</strong> A finished step is never run again. A step that was running when the worker died may be run again from its start.</p>
+</figure>
+<p>The lecture ran the middle case live. With no worker alive, the workflow still counted as running. A new worker started, the timer fired, and the calendar held one lab meeting. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture05.pdf#page=113">slides 113–117</a>]</span></p>
+<p>The last case is the one to design for. The server cannot tell “died before writing” from “died after writing”. It has to try again, so the write may happen twice.</p>
+<div class="definition"><p><span class="name">Definition 6 (Idempotent step).</span> A step that leaves the same result whether it runs once or several times.</p></div>
+<p>In words: <mark>running it again does no harm.</mark> “Set the room to 210” is idempotent. “Add an event” is not. You can make it so by sending a fixed ID with the event, and having the calendar ignore an ID it already has.</p>
+<div class="remark checkpoint"><p><strong>Checkpoint.</strong> Is “send the reminder email” idempotent? No. Two runs send two emails. Give the message an ID, and record the IDs that were sent.</p></div>
+
+<h2 id="9"><span class="no">9</span>See what happened</h2>
+<p>The fourth problem was sight. The history says <em>which</em> step failed. It does not say why the model chose the wrong Thursday. For that you need a <strong>trace</strong>: every prompt, output, tool call and error of a run, in order. MLflow, LangSmith and Langfuse record traces. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture05.pdf#page=118">slides 118–130</a>]</span></p>
+<p>In our example, the trace would show that the prompt never told the model today’s date. No amount of retrying fixes that.</p>
+
+<h2 id="10"><span class="no">10</span>Working recipe: which layers do you need?</h2>
+<ol>
+<li><strong>Write it by hand first.</strong> One script, one input, real model calls. You learn what the task needs.</li>
+<li><strong>Give every model call types.</strong> If you also have examples and a metric, let an optimizer write the prompt.</li>
+<li><strong>Look at the order of steps.</strong> Fixed order: plain code. Several branches or approvals: a graph. Unknown order: a harness.</li>
+<li><strong>Ask what a crash costs.</strong> If a rerun is cheap, just rerun. If it is slow, costly or has already changed something, make it durable.</li>
+<li><strong>Go through the steps that change the world.</strong> Make each one idempotent.</li>
+<li><strong>Record traces from the first day.</strong> You cannot record the past.</li>
+</ol>
+<div class="result"><p><strong>Worked example.</strong> A nightly job reads 200 papers, summarizes each one with a model, and emails one report. Use the recipe.</p>
+<ul>
+<li><strong>Types.</strong> Each summary has a title, a claim and a page number.</li>
+<li><strong>Order.</strong> Always the same: fetch, summarize, combine, send. Plain code is enough. No graph and no agent.</li>
+<li><strong>Crash.</strong> At 30 seconds a paper, the run takes 100 minutes. By Result 1 a crash loses 50 minutes on average. With each paper as its own activity, it loses about 15 seconds.</li>
+<li><strong>Changes to the world.</strong> Only the email. Use the date as its ID, so a retry cannot send a second report.</li>
+</ul>
+<p>So this job needs durable execution and nothing else from the list. That is a common answer.</p></div>
+
+<h2 id="11"><span class="no">11</span>What the speaker recommends</h2>
+<p>These are Michael Ryan’s opinions from the lecture. Ryan has worked on DSPy and says so, so allow for that when the tools are compared.</p>
+<ul class="advice">
+<li><strong>Keep it simple.</strong> If a workflow can do the job, build the workflow. It is more reliable and easier to debug. <span class="src">[<a href="https://youtu.be/q0Q-Hy8TTps?t=4087">video 68:07</a>]</span> Add complexity only when you can say why. <span class="src">[<a href="https://youtu.be/q0Q-Hy8TTps?t=4557">video 75:57</a>]</span></li>
+<li><strong>Build the evaluation first.</strong> It should be among the first things you do in a project. Without it you are guessing. <span class="src">[<a href="https://youtu.be/q0Q-Hy8TTps?t=4340">video 72:20</a>]</span></li>
+<li><strong>Test your own problem.</strong> If you build a calendar agent, write a calendar test. A famous coding benchmark tells you little about it. <span class="src">[<a href="https://youtu.be/q0Q-Hy8TTps?t=4389">video 73:09</a>]</span></li>
+<li><strong>Put only the essentials in a DSPy signature.</strong> Say what is key to the task, and let the optimizer find the small details. <span class="src">[<a href="https://youtu.be/q0Q-Hy8TTps?t=1138">video 18:58</a>]</span></li>
+<li><strong>Choose by what you need to control.</strong> DSPy suits ordinary Python with prompts you want to optimize. LangGraph suits a flow you want to draw. A DSPy call can also be a node in a LangGraph graph. <span class="src">[<a href="https://youtu.be/q0Q-Hy8TTps?t=3018">video 50:18</a>]</span></li>
+<li><strong>Learn Temporal.</strong> Many agent engineers use it, according to the lecture. <span class="src">[<a href="https://youtu.be/q0Q-Hy8TTps?t=3857">video 64:17</a>]</span></li>
+<li><strong>Record everything, and set limits.</strong> Trace the model calls, tool calls and errors. Give every step a timeout and a limited number of retries. <span class="src">[<a href="https://youtu.be/q0Q-Hy8TTps?t=4171">video 69:31</a>]</span></li>
+</ul>
+
+<h2 id="12"><span class="no">12</span>Common mistakes</h2>
+<ul>
+<li><strong>Calling a model inside workflow code.</strong> On replay it may answer differently. <em>Instead:</em> put it in an activity.</li>
+<li><strong>One big activity.</strong> If it dies at minute 50, it starts again from zero. <em>Instead:</em> cut it into steps worth saving.</li>
+<li><strong>Assuming that a retry is free.</strong> It may charge a card twice. <em>Instead:</em> make the step idempotent.</li>
+<li><strong>Never reading the final prompt.</strong> The framework wrote it, but its mistakes are yours. <em>Instead:</em> print it once.</li>
+</ul>
+
+<h2 id="13"><span class="no">13</span>Takeaways</h2>
+<ul>
+<li>A <strong>framework</strong> takes over a repeated job. You still have to understand the job.</li>
+<li><strong>DSPy</strong> separates what a call returns from how it is asked. <strong>LangGraph</strong> writes the order down as a graph.</li>
+<li>A <strong>harness</strong> is the agent loop, ready made.</li>
+<li><strong>Durable execution</strong> saves every finished step and resumes by replay, so workflow code must always take the same path.</li>
+<li>A step can run twice. Make the ones that change the world <strong>idempotent</strong>.</li>
+</ul>
+
+<h2 id="14"><span class="no">14</span>Papers for later</h2>
+<p>These are the readings behind this lecture. What each one shows, and why it matters here, will be added later.</p>
+<ul>
+<li><a href="https://github.com/cs329z/lecture5-frameworks">The lecture’s demo notebook</a></li>
+<li><a href="https://arxiv.org/abs/2310.03714">DSPy</a></li>
+<li><a href="https://docs.langchain.com/oss/python/langgraph/overview">LangGraph overview</a></li>
+<li><a href="https://arena.ai/blog/coding-agents-harness-tax">HarnessTax</a></li>
+</ul>
+<p class="sources"><strong>Sources.</strong> The calendar app and its numbers are from the lecture. Results 1 and 2, the nightly job and the cook are my additions.</p>
+</main>
+<div class="turn"><a href="4.html">Lecture 4: Tool Use and Function Calling</a><a href="6.html">Lecture 6: Agent Design Patterns</a></div>
+<script>
+(() => {
+// Shared by every interactive figure. A scene is a pure function of its state; only the state is tweened,
+// so a new target can interrupt a move halfway.
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const $ = (id) => document.getElementById(id);
+const smooth = (u) => { const g = (x) => 1 / (1 + Math.exp(-10 * (x - 0.5))); return (g(u) - g(0)) / (g(1) - g(0)); };
+function mix(a, b, u) {
+  if (typeof b === 'number') return typeof a === 'number' ? a + (b - a) * u : b;
+  if (Array.isArray(b)) return b.map((v, i) => mix(a[i], v, u));
+  if (b && typeof b === 'object') return Object.fromEntries(Object.keys(b).map((k) => [k, mix(a[k], b[k], u)]));
+  return b;
+}
+function scene(draw, start) {
+  let now = start, frame = 0;
+  return (to, ms = 900) => {
+    cancelAnimationFrame(frame);
+    if (still.matches || !ms) { draw(now = to); return; }
+    const from = now, t0 = performance.now();
+    const tick = (t) => {
+      const u = Math.min(1, Math.max(0, (t - t0) / ms));
+      draw(now = u === 1 ? to : mix(from, to, smooth(u)));
+      if (u < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+  };
+}
+function tabs(list, onPick) {
+  const all = [...list.querySelectorAll('[role="tab"]')];
+  const pick = (tab, focus) => {
+    all.forEach((t) => { const on = t === tab; t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; $(t.getAttribute('aria-controls')).hidden = !on; });
+    if (focus) tab.focus();
+    onPick(all.indexOf(tab));
+  };
+  all.forEach((t, i) => {
+    t.addEventListener('click', () => pick(t));
+    t.addEventListener('keydown', (e) => {
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault(); pick(all[(to + all.length) % all.length], true);
+    });
+  });
+  pick(all[0]);
+}
+// Buttons that swap the example inside one figure. Text for one example is marked data-case, with the button's value.
+function examples(group, onPick) {
+  const buttons = [...group.querySelectorAll('button')], cases = group.closest('figure').querySelectorAll('[data-case]');
+  buttons.forEach((b) => b.addEventListener('click', () => {
+    buttons.forEach((o) => o.setAttribute('aria-pressed', o === b));
+    cases.forEach((c) => { c.hidden = c.dataset.case !== b.value; });
+    onPick(+b.value);
+  }));
+}
+
+const START = 'Workflow started', READ = 'Read the email: saved', EMOJI = 'Choose an emoji: saved', WRITE = 'Add to calendar: saved', TIMER = 'Timer started, 20 s', FIRED = 'Timer fired', DONE = 'Workflow finished';
+// One step: [history length, worker alive, model calls, copies in the calendar, what happens]
+const open = [
+  [1, 1, 0, 0, 'The server records the start. A worker picks up the workflow.'],
+  [2, 1, 1, 0, 'The worker reads the email with a model call. The server saves the result.'],
+  [3, 1, 2, 0, 'A second model call picks an emoji. That result is saved too.'],
+];
+const RUNS = [
+  [...open,
+    [4, 1, 2, 1, 'The worker writes the event to the calendar and reports back. The server saves it.'],
+    [5, 1, 2, 1, 'The workflow sleeps. The timer runs on the server, not in the worker.'],
+    [6, 1, 2, 1, 'The timer fires, and the server hands the workflow back to the worker.'],
+    [7, 1, 2, 1, 'The reminder is returned. The workflow is finished.']],
+  [...open,
+    [4, 1, 2, 1, 'The worker writes the event to the calendar and reports back. The server saves it.'],
+    [5, 1, 2, 1, 'The workflow sleeps. The timer runs on the server, not in the worker.'],
+    [5, 0, 2, 1, 'The worker dies. The history is untouched, and the workflow still counts as running.'],
+    [5, 1, 2, 1, 'A new worker replays the code from the top. Three saved results come back at once. No model is called and nothing is written.'],
+    [6, 1, 2, 1, 'The timer fires on time.'],
+    [7, 1, 2, 1, 'The workflow finishes. One event, two model calls, as if nothing had happened.']],
+  [...open,
+    [3, 1, 2, 1, 'The worker writes the event to the calendar, but has not reported back yet.'],
+    [3, 0, 2, 1, 'The worker dies. The event exists, but the history does not say so.'],
+    [3, 0, 2, 1, 'The server waits for an answer. After the 1 minute timeout it counts the attempt as failed and queues a retry.'],
+    [4, 1, 2, 2, 'A new worker replays the first two steps from the history, then writes the event again. Now there are two.'],
+    [5, 1, 2, 2, 'The timer starts.'],
+    [6, 1, 2, 2, 'The timer fires.'],
+    [7, 1, 2, 2, 'The workflow finishes. No model call was repeated, but the calendar has a duplicate.']],
+];
+const LOG = [START, READ, EMOJI, WRITE, TIMER, FIRED, DONE];
+let run = 0;
+const draw = ({ run, step }) => {
+  const [saved, alive, calls, copies, say] = RUNS[run][step];
+  $('crash-log').innerHTML = LOG.map((l, i) => `<li${i < saved ? '' : ' style="visibility:hidden"'}>${l}</li>`).join('');
+  const row = (k, v) => `<div style="display:block;margin-bottom:.5rem"><dt>${k}</dt><dd>${v}</dd></div>`;
+  $('crash-now').innerHTML = row('Worker', alive ? 'Running' : '<strong class="key-b">Dead</strong>') + row('Model calls', calls)
+    + row('In the calendar', copies ? (copies > 1 ? '<strong class="key-b">Lab meeting, twice</strong>' : 'Lab meeting') : 'Nothing yet');
+  $('crash-say').textContent = say; $('crash-out').textContent = `${step + 1} of ${RUNS[run].length}`;
+};
+const show = () => draw({ run, step: +$('crash-step').value });
+$('crash-step').addEventListener('input', show);
+tabs($('crash-tabs'), (i) => { run = i; $('crash-step').max = RUNS[i].length - 1; $('crash-step').value = 0; show(); });
+
+// Figure 1: the graph. Each step is [node, state fields, what happens].
+const MAIL = ['“Lab meeting on Thursday at 3 pm in room 210.”', '“Thanks for the notes, they were very helpful.”'];
+const PATHS = [
+  [['', {}, 'The email is put in the state. Every other field is empty.'],
+    ['extract', { details: 'Lab meeting, Thursday, 15:00' }, 'The node reads the email and returns one field: the details.'],
+    ['pick_emoji', { details: 'Lab meeting, Thursday, 15:00', emoji: '🔬' }, 'The route function found a name, a date and a time, so it picked this node.'],
+    ['add_event', { details: 'Lab meeting, Thursday, 15:00', emoji: '🔬', event: 'added' }, 'The event is written to the calendar. The node never looks at the email.'],
+    ['end', { details: 'Lab meeting, Thursday, 15:00', emoji: '🔬', event: 'added' }, 'Three nodes ran.']],
+  [['', {}, 'The email is put in the state. Every other field is empty.'],
+    ['extract', { details: 'none' }, 'There is no event in this email, so the details come back empty.'],
+    ['end', { details: 'none' }, 'The route function found nothing and went straight to the end. No emoji, no event.']],
+];
+let mail = 0;
+const node = (id, x, y, on) => `<rect x="${x}" y="${y}" width="140" height="46" rx="4" fill="${on ? 'var(--one)' : '#fff'}" stroke="${on ? 'var(--one)' : 'var(--ink)'}" stroke-width="1.5"/><text class="small" x="${x + 70}" y="${y + 30}" text-anchor="middle"${on ? ' style="fill:#fff"' : ''}>${id}</text>`;
+const arrow = (d, tip, on) => `<path d="${d}" fill="none" stroke="${on ? 'var(--one)' : 'var(--ink)'}" stroke-width="${on ? 3.5 : 1.5}"/><path d="${tip}" fill="${on ? 'var(--one)' : 'var(--ink)'}"/>`;
+const drawGraph = () => {
+  const i = +$('graph-step').value, path = PATHS[mail], [at, state, say] = path[i], been = path.slice(0, i + 1).map((s) => s[0]);
+  const went = (a, b) => been.some((n, j) => n === a && been[j + 1] === b);
+  $('graph-svg').innerHTML = arrow('M141 33H196', 'M206 33l-12 -6v12z', went('extract', 'pick_emoji')) + arrow('M349 33H404', 'M414 33l-12 -6v12z', went('pick_emoji', 'add_event'))
+    + arrow('M486 57V138', 'M486 150l-6 -12h12z', went('add_event', 'end')) + arrow('M71 57V173H404', 'M414 173l-12 -6v12z', went('extract', 'end'))
+    + '<text class="small" x="172" y="88" text-anchor="middle">found</text><text class="small" x="240" y="160" text-anchor="middle">nothing found</text>'
+    + node('extract', 1, 10, at === 'extract') + node('pick_emoji', 208, 10, at === 'pick_emoji') + node('add_event', 416, 10, at === 'add_event') + node('end', 416, 150, at === 'end');
+  $('graph-state').innerHTML = [['email', MAIL[mail]], ...['details', 'emoji', 'event'].map((k) => [k, state[k] || '–'])].map(([k, v]) => `<li><b style="min-width:4.2em">${k}</b> ${v}</li>`).join('');
+  $('graph-out').textContent = `${i + 1} of ${path.length}`; $('graph-say').textContent = say;
+};
+$('graph-step').addEventListener('input', drawGraph);
+tabs($('graph-tabs'), (i) => { mail = i; $('graph-step').max = PATHS[i].length - 1; $('graph-step').value = 0; drawGraph(); });
+
+})();
+</script>
+</body>
+</html>

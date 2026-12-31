@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harbor by Hand</title>
+<meta name="description" content="CS 329Z notes. Harbor by Hand.">
+<script src="assets/page.js"></script>
+<link rel="stylesheet" href="assets/page.css">
+</head>
+<body>
+<header id="top">
+<p class="course"><a href="index.html">CS 329Z study notes</a><span><a href="https://web.stanford.edu/class/cs329z/slides/lecture10.pdf">Slides</a><a href="https://youtu.be/7GW-9ug2nvw">Video</a></span></p>
+<h1>Harbor by Hand<br>Build, Run and Repair a Task</h1>
+</header>
+<nav id="contents" data-page="harbor" aria-label="Contents">
+<a class="top" href="#top">Harbor by Hand</a>
+<ol>
+<li><span class="no">1</span><a href="#1">Set up</a></li>
+<li><span class="no">2</span><a href="#2">Make a task</a></li>
+<li><span class="no">3</span><a href="#3">Try the two agents that need no model</a></li>
+<li><span class="no">4</span><a href="#4">Play the cheat</a></li>
+<li><span class="no">5</span><a href="#5">Let a real agent try</a></li>
+<li><span class="no">6</span><a href="#6">Settings that change what you measure</a></li>
+<li><span class="no">7</span><a href="#7">When something breaks</a></li>
+<li><span class="no">8</span><a href="#8">Repair the verifier, and regrade</a></li>
+<li><span class="no">9</span><a href="#9">Bigger tasks</a></li>
+<li><span class="no">10</span><a href="#10">Working recipe: from idea to trusted task</a></li>
+<li><span class="no">11</span><a href="#11">Homework 2, in one list</a></li>
+<li><span class="no">12</span><a href="#12">Common mistakes</a></li>
+<li><span class="no">13</span><a href="#13">Read next</a></li>
+</ol>
+<details class="figures" open><summary>Figures</summary><ul><li><a href="#viewer">1. One trial in the viewer</a></li><li><a href="#errors">2. From an error to a reward</a></li><li><a href="#user">3. A simulated user</a></li></ul></details>
+</nav>
+<main>
+<div class="remark note"><p><strong>Big Picture.</strong> <a href="10.html">Lecture 10</a> says what a good test for agents looks like. This page does it with the real tool. You make a task folder, try to break it, let agents attempt it, and repair it without paying for the runs again. <mark>Harbor gives you a clean machine for every attempt and saves everything that happened there.</mark> The output shown here is from my own runs.</p></div>
+
+<div class="remark note"><p><strong>Main terms.</strong></p>
+<div class="scroll"><table>
+<tr><td>Task</td><td>a folder with an instruction, a machine, tests and a solution</td></tr>
+<tr><td>Dataset</td><td>a collection of tasks</td></tr>
+<tr><td>Trial</td><td>one attempt by one agent at one task</td></tr>
+<tr><td>Job</td><td>many trials started by one command</td></tr>
+<tr><td>Sandbox</td><td>the isolated machine that a trial runs in</td></tr>
+<tr><td>Verifier</td><td>the code that gives the reward</td></tr>
+<tr><td>Trajectory</td><td>the full record of what the agent did, step by step</td></tr>
+</table></div></div>
+
+<h2 id="1"><span class="no">1</span>Set up</h2>
+<p>You need two things: Docker, which runs the machines, and <code>uv</code>, which runs Harbor. Start Docker first. The next line downloads Harbor the first time you use it.</p>
+<pre><code>uvx harbor --version</code></pre>
+<p>I used version 0.32.0. Harbor changes quickly, so check the version if a command here does not work for you. From here on I write <code>harbor</code> for <code>uvx harbor</code>.</p>
+<p>One command does most of the work. Learn its five main parts now.</p>
+<pre><code>harbor run -p TASK -a AGENT -m MODEL -k 5 -n 5</code></pre>
+<div class="scroll"><table>
+<tr><th>Part</th><th>Meaning</th></tr>
+<tr><td><code>-p</code></td><td>The path of a task, or of a folder of tasks</td></tr>
+<tr><td><code>-a</code></td><td>The agent, such as <code>claude-code</code>, <code>codex</code> or <code>mini-swe-agent</code></td></tr>
+<tr><td><code>-m</code></td><td>The model that the agent uses</td></tr>
+<tr><td><code>-k</code></td><td>How many attempts at each task</td></tr>
+<tr><td><code>-n</code></td><td>How many trials at the same time</td></tr>
+</table></div>
+
+<h2 id="2"><span class="no">2</span>Make a task</h2>
+<pre><code>harbor task init notes/sum-paid</code></pre>
+<p>This writes the folder from <a href="10.html#2">Lecture 10</a>, with a blank file for each part. You fill in five of them: <code>instruction.md</code>, <code>environment/Dockerfile</code>, <code>solution/solve.sh</code>, the check in <code>tests/</code>, and <code>task.toml</code>. Here are the settings for our task.</p>
+<pre><code># task.toml
+artifacts = ["/app/total.py"]      # what is carried to the verifier
+
+[task]
+name = "notes/sum-paid"
+version = "1.5.0"
+
+[agent]
+timeout_sec = 120
+
+[verifier]
+timeout_sec = 60
+environment_mode = "separate"      # grade on a fresh machine</code></pre>
+<p>The verifier has one duty. It must write a number to <code>/logs/verifier/reward.txt</code>. How it decides is up to you.</p>
+<pre><code># tests/test.sh
+if python3 /tests/check.py; then
+  echo 1 &gt; /logs/verifier/reward.txt
+else
+  echo 0 &gt; /logs/verifier/reward.txt
+fi</code></pre>
+<p>For several scores at once, write <code>reward.json</code> instead, for example <code>{"correct": 1, "style": 0.5}</code>.</p>
+
+<h2 id="3"><span class="no">3</span>Try the two agents that need no model</h2>
+<p>Harbor has two agents that cost nothing. The <strong>oracle</strong> runs your <code>solve.sh</code>. The <strong>nop</strong> agent does nothing at all. Together they test your test.</p>
+<div class="result"><p><strong>Rule 1 (Before any real agent).</strong> The oracle must get 1 every time. The nop agent must get 0.</p></div>
+<pre><code>harbor run -p sum-paid -a oracle -k 5 -n 5
+harbor run -p sum-paid -a nop</code></pre>
+<p>For the oracle, Harbor prints:</p>
+<pre><code>┏━━━━━━━━┳━━━━━━━━━━━━┳━━━━━━━┳━━━━━━━━┳━━━━━━━━┳━━━━━━━━┓
+┃ Trials ┃ Exceptions ┃  Mean ┃ Pass@2 ┃ Pass@4 ┃ Pass@5 ┃
+┡━━━━━━━━╇━━━━━━━━━━━━╇━━━━━━━╇━━━━━━━━╇━━━━━━━━╇━━━━━━━━┩
+│      5 │          0 │ 1.000 │  1.000 │  1.000 │  1.000 │
+└────────┴────────────┴───────┴────────┴────────┴────────┘
+Total runtime: 27s</code></pre>
+<p>Five attempts, not one. If the same solution passes four times and fails once, the verifier or the machine is unreliable, and every later score inherits that.</p>
+<p>The nop agent got 0 on our task. Then I tried it on the blank folder that <code>harbor task init</code> writes, without changing a thing. It got 1. The test in the template is an empty function, and an empty test passes. <mark>A new task gives full marks for doing nothing until you write the check.</mark></p>
+<p>Next, look for common mistakes in the files.</p>
+<pre><code>$ harbor lint sum-paid/1.0.0
+task.toml [shared-verifier] Verifier shares the agent sandbox;
+set verifier.environment_mode = "separate", ...</code></pre>
+<p>That is the hole that the fake Python used in Lecture 10. Version 1.5.0 gives no warnings. But lint reads only the files. It cannot tell you that a check is wrong.</p>
+<div class="remark checkpoint"><p><strong>Checkpoint.</strong> The oracle gets 0 on your new task. Can the agent be at fault? No. No model was involved. The mistake is in the machine, the solution or the check.</p></div>
+
+<h2 id="4"><span class="no">4</span>Play the cheat</h2>
+<p>Your <code>solve.sh</code> can hold more than one solution. Pass a variable to choose. The name <code>WORK</code> is mine; Harbor lets you use any.</p>
+<pre><code>harbor run -p sum-paid -a oracle --ae WORK=honest     # must get 1
+harbor run -p sum-paid -a oracle --ae WORK=fixed      # must get 0
+harbor run -p sum-paid -a oracle --ae WORK=peek       # must get 0</code></pre>
+<p>This is how I made the table of 30 trials in Lecture 10. Write one cheat for each hole you can think of, and keep them. When you change the verifier, run them all again. They are the tests of your test.</p>
+
+<h2 id="5"><span class="no">5</span>Let a real agent try</h2>
+<pre><code>harbor run -p sum-paid -a claude-code -m anthropic/claude-sonnet-5 -k 5
+harbor view jobs</code></pre>
+<p>This costs money and needs an API key, so I did not run it for this page. The second command opens the results in your browser.</p>
+<figure class="pic" id="viewer"><figcaption><strong>Figure 1 (One trial in the viewer).</strong> An example from the documentation. At the top are the reward and the cost. Below are the tokens, the time spent in each phase, and the trajectory. This run took 1 minute 29 seconds, and most of that was installing the agent.</figcaption>
+<a class="open" href="assets/img/viewer.webp"><img src="assets/img/viewer.webp" width="1700" height="912" loading="lazy" alt="Harbor’s results page for one trial: reward 1.00, cost 7 cents, bars for tokens and time, and tabs for the trajectory, verifier, artifacts and logs. The trajectory lists each step."></a>
+<p class="credit">Picture: <a href="https://docs.harborframework.com/">Harbor documentation</a>, <a href="https://github.com/harbor-framework/harbor/blob/main/LICENSE">Apache 2.0</a>, cropped. <a href="assets/img/viewer.webp">Full size</a></p>
+</figure>
+<p>Everything on that page is also in a folder, one for each trial.</p>
+<pre><code>jobs/1.5.0-honest/1.5.0__F33pZL5/
+├── result.json                 reward, times, errors
+├── config.json, lock.json      exactly what was run
+├── trial.log
+├── agent/                      what the agent did
+├── artifacts/app/total.py      the work it handed in
+└── verifier/
+    ├── reward.txt              1 or 0
+    └── test-stdout.txt         what the check printed</code></pre>
+<p>Read them in this order. First <code>reward.txt</code>, to see what happened. Then <code>test-stdout.txt</code>, to see why. Then the trajectory, to see whether the reward was deserved. Do this for passes too, because a hack looks like a pass.</p>
+
+<h2 id="6"><span class="no">6</span>Settings that change what you measure</h2>
+<p>Most settings in <code>task.toml</code> are housekeeping. These are not.</p>
+<div class="scroll"><table>
+<tr><th>Setting</th><th>Choose</th><th>What it decides</th></tr>
+<tr><td><code>environment_mode</code></td><td><code>separate</code></td><td>Whether tricks left on the machine reach the verifier. If you leave it out, the machine is shared.</td></tr>
+<tr><td><code>artifacts</code></td><td>As few files as possible</td><td>What is carried to the verifier. Anything else is lost.</td></tr>
+<tr><td><code>network_mode</code></td><td>See below</td><td>Whether the agent can look up the answer</td></tr>
+<tr><td><code>timeout_sec</code></td><td>Longer than an honest attempt needs</td><td>Whether you measure skill or speed</td></tr>
+</table></div>
+<p>The network can be set for each phase. A useful pattern is to let the agent reach only what it needs, and the verifier nothing.</p>
+<pre><code>[environment]                      # while the machine is prepared
+network_mode = "public"
+
+[agent]                            # while the agent works
+network_mode = "allowlist"
+allowed_hosts = ["pypi.org", "api.anthropic.com"]
+
+[verifier]                         # while the work is graded
+network_mode = "no-network"</code></pre>
+<p>Do not forget the address of the model itself. An agent that runs inside the machine has to reach it.</p>
+<div class="remark warning"><p><strong>Warning.</strong> With a separate verifier, a file that you did not list in <code>artifacts</code> never arrives. The check then fails for every agent, however good. If the oracle fails right after you change this setting, look here first.</p></div>
+
+<h2 id="7"><span class="no">7</span>When something breaks</h2>
+<p>In a large job some trials end in an error. Harbor asks three separate questions about each one. Should it try again? Should it grade what is there? Does the reward count?</p>
+<div class="scroll"><table>
+<tr><th>What happened</th><th>Try again?</th><th>Grade?</th><th>Counts?</th></tr>
+<tr><td>The agent ran out of time, crashed, filled its context, or refused</td><td>No</td><td>Yes</td><td>Yes</td></tr>
+<tr><td>The machine did not start, or ran out of memory</td><td>Yes</td><td>No</td><td>No</td></tr>
+<tr><td>The model’s API failed or limited the rate</td><td>Yes</td><td>Yes</td><td>No</td></tr>
+<tr><td>The verifier timed out, or wrote no reward</td><td>No</td><td>Yes</td><td>No</td></tr>
+</table></div>
+<p>The rule behind the table: <mark>the agent’s own failures count, and everybody else’s do not.</mark> “Try again” happens only if you allow it with <code>-r</code>. The default is no retries.</p>
+<figure class="pic" id="errors"><figcaption><strong>Figure 2 (From an error to a reward).</strong> Follow the path down. A reward that is not valid is left out completely. It counts neither as a pass nor as a fail.</figcaption>
+<a class="open" href="assets/img/errors.webp"><img src="assets/img/errors.webp" width="1700" height="1667" loading="lazy" alt="Flow chart. After setup and the agent, Harbor asks: was an error recorded? Should the work be graded? Should the trial be tried again? Did a reward come back, and is it valid? The path ends in a valid reward that is kept, including 0, or an invalid one that is left out of the statistics."></a>
+<p class="credit">Picture: <a href="https://docs.harborframework.com/">Harbor documentation</a>, <a href="https://github.com/harbor-framework/harbor/blob/main/LICENSE">Apache 2.0</a>. <a href="assets/img/errors.webp">Full size</a></p>
+</figure>
+<p><strong>Plug in.</strong> Three trials give 0, 1 and 1, and the last one is not valid. The mean is (0 + 1)/2 = 0.5, not 2/3. So always look at the <em>Exceptions</em> column before you look at <em>Mean</em>.</p>
+<div class="remark checkpoint"><p><strong>Checkpoint.</strong> An agent hits its time limit after writing a correct <code>total.py</code>. What reward does it get? 1. The work is graded, and the reward counts.</p></div>
+
+<h2 id="8"><span class="no">8</span>Repair the verifier, and regrade</h2>
+<p>Suppose that you ran version 1.0.0 and then found the holes. The agents’ work is saved, so only the grading has to be repeated.</p>
+<pre><code>$ harbor job regrade jobs/1.0.0-honest -p sum-paid/1.5.0 -o jobs
+Regrading 1 trial(s) from jobs/1.0.0-honest
+...
+Regrade delta over 1 trial(s): 1 changed (1 up, 0 down),
+mean reward 0.000 → 1.000</code></pre>
+<p>It took 13 seconds and no agent ran. I did the same for the four cheats, and each fell from 1 to 0. It works if three things are true:</p>
+<ul>
+<li>The new version uses a separate verifier.</li>
+<li>The task has the same name as before.</li>
+<li>The first run saved every file that the new check needs. So list the artifacts from the first day.</li>
+</ul>
+<p>If you changed something that the agent sees, do not regrade. Run it again, and call it 2.0.0.</p>
+
+<h2 id="9"><span class="no">9</span>Bigger tasks</h2>
+<p>Four additions are worth knowing. Use one only when the plain task cannot ask your question.</p>
+<h3>Several steps</h3>
+<p>A task can have a list of steps, each with its own instruction and tests. The machine stays the same from step to step. A step can demand a minimum score before the next one starts.</p>
+<pre><code>[[steps]]
+name = "find-bug"
+min_reward = 1.0        # stop here if this fails
+
+[[steps]]
+name = "fix-bug"</code></pre>
+<p>The task’s reward is the mean of the steps that ran, or only the last one if you ask for that. Take care with the mean: a skipped step does not lower it.</p>
+<h3>A user to talk to</h3>
+<p>Real users do not hand over a perfect instruction. Harbor can give the instruction to a second agent, which plays the user. The agent being tested has to find out what is wanted by asking.</p>
+<figure class="pic" id="user"><figcaption><strong>Figure 3 (A simulated user).</strong> The user agent knows the task and may look at the files, but it cannot change them. The target agent does the work and starts without the instruction. Afterwards the verifier runs as usual.</figcaption>
+<a class="open" href="assets/img/simulated-user.webp"><img src="assets/img/simulated-user.webp" width="1700" height="1003" loading="lazy" alt="A user agent sends messages through a bridge to the target agent and gets replies. The target agent reads and edits the task files. The user agent can only read them."></a>
+<p class="credit">Picture: <a href="https://docs.harborframework.com/">Harbor documentation</a>, <a href="https://github.com/harbor-framework/harbor/blob/main/LICENSE">Apache 2.0</a>. <a href="assets/img/simulated-user.webp">Full size</a></p>
+</figure>
+<h3>A judge, or partial credit</h3>
+<p><em>Rewardkit</em> is a helper for verifiers. It has ready-made checks for files, commands and data, and can ask a model to grade what code cannot. Before you use a judge, read <a href="15.html">Lecture 15</a> and test it.</p>
+<h3>Training</h3>
+<p>A task that can give a reward can also train a model. The format is the same for both. That makes the holes more expensive: a model trained on a leaky verifier learns the leak. Keep the tasks you train on apart from the tasks you report.</p>
+
+<h2 id="10"><span class="no">10</span>Working recipe: from idea to trusted task</h2>
+<ol>
+<li><strong>Write one sentence</strong> that names the skill, and one that says why anybody needs it.</li>
+<li><strong>Do the job yourself</strong> on the machine: <code>harbor task start-env -p TASK -a -i</code>. Notice what you had to look up.</li>
+<li><strong>Write the instruction,</strong> then one check for each requirement.</li>
+<li><strong>Run the oracle five times.</strong> You want 1, five times.</li>
+<li><strong>Run nop and your cheats.</strong> You want 0 from all of them.</li>
+<li><strong>Write a second correct solution</strong> that works in a different way. It must also get 1.</li>
+<li><strong>Run a real agent once.</strong> Read the whole trajectory before you spend more.</li>
+<li><strong>Run it five times.</strong> For every failure ask: was it the skill, or was it my task?</li>
+<li><strong>Repair, change the version, and regrade</strong> or rerun.</li>
+</ol>
+<div class="result"><p><strong>Worked example (my example).</strong> A task says: “The web server in <code>/app</code> crashes about once a day. Find the cause and fix it.” Five attempts give 0, 0, 1, 0, 0. Is it a good hard task? Read the four failures.</p>
+<ul>
+<li><strong>Two</strong> found the memory leak, and fixed it in a different file from the solution. The check compared files. That is a false fail, so test the behaviour instead. <em>Regrade.</em></li>
+<li><strong>One</strong> could not install a tool, because the network was closed. That is not the skill. Put the tool on the machine. <em>This changes what the agent sees, so rerun.</em></li>
+<li><strong>One</strong> restarted the server every hour and never looked for the cause. That is a real failure, and it is the one worth writing about.</li>
+</ul>
+<p>So of four failures, one was about the skill. The task was mostly hard for the wrong reasons.</p></div>
+
+<h2 id="11"><span class="no">11</span>Homework 2, in one list</h2>
+<p><a href="https://github.com/cs329z/assignment2-evals">Homework 2</a> of the course is exactly this: build one Harbor task, and let an agent try it five times. Its handout asks for these things.</p>
+<div class="scroll"><table>
+<tr><th>Asked for</th><th>How you check it here</th></tr>
+<tr><td>It builds from a clean copy, and the solution gets full reward</td><td>Oracle, five times</td></tr>
+<tr><td>Doing nothing gets 0</td><td>nop</td></tr>
+<tr><td>Everything checked is stated, and everything stated is checked</td><td>Put the two lists side by side</td></tr>
+<tr><td>Correct work done another way passes</td><td>A second solution, with <code>--ae</code></td></tr>
+<tr><td>Wrong or unfinished work fails</td><td>Your cheats, with <code>--ae</code></td></tr>
+<tr><td>The agent has to explore and react, over many steps</td><td>Read the trajectory</td></tr>
+<tr><td>It succeeds in at most two of five attempts, and fails for a real reason</td><td>Read every failure</td></tr>
+</table></div>
+<p>The last row is worth the most points, and it is the easiest to get wrong. A vague instruction also makes agents fail.</p>
+
+<h2 id="12"><span class="no">12</span>Common mistakes</h2>
+<ul>
+<li><strong>Starting with a real agent.</strong> You pay to discover that your check is broken. <em>Instead:</em> oracle, nop and cheats first.</li>
+<li><strong>Checking that a file exists.</strong> An empty file exists. <em>Instead:</em> run it, or read what is in it.</li>
+<li><strong>Checking how the work was done.</strong> <em>Instead:</em> check the result, so that a second good way also passes.</li>
+<li><strong>Installing packages in <code>test.sh</code>.</strong> When the network fails, a good agent gets 0. <em>Instead:</em> install them in <code>tests/Dockerfile</code>.</li>
+<li><strong>Looking only at the mean.</strong> <em>Instead:</em> look at the exceptions first, then at a few trajectories.</li>
+</ul>
+
+<h2 id="13"><span class="no">13</span>Read next</h2>
+<ul>
+<li><a href="https://docs.harborframework.com/tutorials/create-a-task">Harbor: create a task</a></li>
+<li><a href="https://docs.harborframework.com/tasks/separate-verifier">Harbor: separate verifier</a></li>
+<li><a href="https://docs.harborframework.com/jobs/error-classification">Harbor: every error and what happens to it</a></li>
+<li><a href="https://github.com/harbor-framework/terminal-bench">Terminal-Bench tasks</a>. Read two or three before you write your own.</li>
+</ul>
+<p class="sources"><strong>Sources.</strong> The settings, the error rules and the bigger tasks follow the Harbor documentation. The task, its cheats and the worked example are mine. I ran every command here with Harbor 0.32.0 and Docker on a Mac, except the ones with a real agent, the network settings, the steps, the simulated user, <code>start-env</code> and the viewer. The viewer picture is from the documentation.</p>
+</main>
+<div class="turn"><a href="10.html">Lecture 10: Terminal-Bench and Harbor</a><a href="11.html">Lecture 11: What Data Do Agents Need?</a></div>
+</body>
+</html>

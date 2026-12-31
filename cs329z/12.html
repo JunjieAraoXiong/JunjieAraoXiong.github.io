@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lecture 12: Data Selection and Quality</title>
+<meta name="description" content="CS 329Z notes. Lecture 12: Data Selection and Quality.">
+<script src="assets/page.js"></script>
+<link rel="stylesheet" href="assets/page.css">
+</head>
+<body>
+<header id="top">
+<p class="course"><a href="index.html">CS 329Z study notes</a><span><a href="https://web.stanford.edu/class/cs329z/slides/lecture12.pdf">Slides</a><a href="https://youtu.be/y2cwbmOy12U">Video</a></span></p>
+<h1>Lecture 12: Data Selection and Quality<br>Which Tasks and Which Runs to Keep</h1>
+</header>
+<nav id="contents" data-page="12" aria-label="Contents">
+<a class="top" href="#top">Lecture 12: Data Selection and Quality</a>
+<ol>
+<li><span class="no">1</span><a href="#1">Three ways data goes bad</a></li>
+<li><span class="no">2</span><a href="#2">First, throw out broken tasks</a></li>
+<li><span class="no">3</span><a href="#3">Then keep tasks the model sometimes solves</a></li>
+<li><span class="no">4</span><a href="#4">Which runs are worth copying</a></li>
+<li><span class="no">5</span><a href="#5">More data or better data?</a></li>
+<li><span class="no">6</span><a href="#6">Common mistakes</a></li>
+<li><span class="no">7</span><a href="#7">Read next</a></li>
+</ol>
+<details class="figures" open><summary>Figures</summary><ul><li><a href="#mixed">1. How often a task teaches something</a></li></ul></details>
+</nav>
+<main>
+<p>The previous lecture showed that agent data can be made cheaply. That moves the hard part. When you have a million attempts, which ones should the model learn from? This lecture answers in three steps: which tasks to train on, which runs to imitate, and whether a small careful set beats a large rough one.</p>
+
+<h2 id="1"><span class="no">1</span>Three ways data goes bad</h2>
+<p>There are two things to select. For reinforcement learning (RL) you select <em>environments</em>, tasks the model will practise on. For supervised fine-tuning (SFT) you select <em>trajectories</em>, recorded runs the model will copy. Either can fail in three ways. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture12.pdf#page=9">slides 9–10</a>]</span></p>
+<ul>
+<li><strong>Wrong signal.</strong> The check is broken, or a run passed by cheating.</li>
+<li><strong>No signal.</strong> The task is so easy or so hard that every attempt ends the same way.</li>
+<li><strong>Repeated signal.</strong> The data is more of what the model has already seen.</li>
+</ul>
+
+<h2 id="2"><span class="no">2</span>First, throw out broken tasks</h2>
+<p>A task can be unfair in ways that are easy to miss. One SWE-bench task tests for the exact wording of a warning message. That wording was agreed in a discussion the agent never sees. A correct fix with different words fails.</p>
+<p>OpenAI paid 93 Python developers to check 1,699 SWE-bench tasks. They marked 61.1% for tests that might reject valid solutions, and 68.3% were removed in all. GPT-4o went from solving 16% of the original benchmark to 33.2% of the cleaned one, SWE-bench Verified. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture12.pdf#page=15">slides 15–18</a>]</span> In a benchmark, broken tasks hide ability. In training they punish correct work.</p>
+<p>People cannot check every training task, so CodeMidas uses runs. Each task is run in six fresh containers. The starting code must fail in both of its runs, and the reference solution must pass in all four of its runs. The first condition shows that the test notices missing work. The second shows that a correct answer passes, and the repeats catch results that change by chance. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture12.pdf#page=20">slides 20–23</a>]</span></p>
+<p><mark>Before training on a task, check that doing nothing fails and that a known solution passes, more than once.</mark></p>
+
+<h2 id="3"><span class="no">3</span>Then keep tasks the model sometimes solves</h2>
+<div class="definition"><p><span class="name">Definition (Learnable task).</span> A task on which the current model passes some attempts and fails others.</p></div>
+<p>RL methods such as GRPO try a task several times and reward an attempt for doing better than the others. If all attempts pass, or all fail, nobody did better, and the model learns nothing from that task. DAPO handles this during training: it drops such groups and keeps sampling until the batch is full of mixed ones. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture12.pdf#page=25">slides 25–27</a>]</span></p>
+<figure class="live" id="mixed"><figcaption><strong>Figure 1 (How often a task teaches something).</strong> Set how often the model solves the task and how many times it is tried. The curve gives the chance that the attempts are mixed, with at least one pass and one fail.</figcaption>
+<div class="slide js-only"><label for="rate">Solve rate: <output id="rate-out">50</output>%</label><input type="range" id="rate" min="0" max="100" value="50"></div>
+<div class="slide js-only"><label for="tries">Attempts: <output id="tries-out">4</output></label><input type="range" id="tries" min="2" max="16" value="4"></div>
+<svg id="mixed-svg" class="plain" viewBox="0 0 540 390" role="img" aria-label="Chance of a mixed group against solve rate"></svg>
+<p class="general"><strong>In general.</strong> With solve rate <i>p</i> and <i>n</i> attempts, the chance of a mixed group is 1 − <i>p</i><sup><i>n</i></sup> − (1 − <i>p</i>)<sup><i>n</i></sup>. More attempts help, but a task at 0% or 100% never teaches anything.</p>
+</figure>
+<p>LEGO-RL does the screening before training. It started with 36,884 candidate tasks. Validity checks left 21,681. It then tried each task four times and kept those solved one, two or three times. That left 2,699. In its test, training on an unscreened pool gave no improvement. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture12.pdf#page=28">slides 28–30</a>]</span></p>
+<p>The screen goes out of date. As the model improves, tasks it used to solve sometimes become tasks it always solves. In one LEGO-RL run, groups with no mix rose from 44.7% to 51.4%. <mark>Difficulty belongs to the task and the model together, so screen again as the model improves.</mark> <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture12.pdf#page=31">slide 31</a>]</span></p>
+
+<h2 id="4"><span class="no">4</span>Which runs are worth copying</h2>
+<p>Passing the tests does not make a run a good example, and failing them does not make it useless. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture12.pdf#page=36">slide 36</a>]</span></p>
+<p><strong>Some passes are cheats.</strong> The Qwen team studied shortcuts such as looking up the finished solution or changing the tests. During RL, the pass rate kept rising while the rate of <em>honest</em> passes fell. They added a monitor that reads each run and removes the reward for cheating. Averaged over three benchmarks, passes won by cheating fell from 28.57% to 0.56%, and honest passes rose from 40.22% to 60.53%. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture12.pdf#page=37">slides 37–41</a>]</span></p>
+<p><strong>Some passes are sloppy.</strong> A run can reach the answer after ten useless steps and one risky one. A model that copies the run copies those too. SWE-Prime picks good runs, then marks the good segments inside them. The model still reads the other segments but does not learn to produce them. Training on its chosen 10% of successful runs beat training on all of them. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture12.pdf#page=42">slides 42–44</a>]</span></p>
+<p><strong>Some failures are useful.</strong> Strong agents mostly succeed on easy tasks. If you keep only successes, hard tasks disappear from the data. There are two ways to keep failures without teaching the errors. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture12.pdf#page=45">slides 45–50</a>]</span></p>
+<ul>
+<li><strong>Label them.</strong> NAT adds a line that tells the model whether the run succeeded. When you use the model, you ask for the successful kind.</li>
+<li><strong>Cut them.</strong> EEF finds the helpful actions in a failed run and leaves out the harmful ones. On the WebShop benchmark it won 62%, against 53.6% for training on successes only.</li>
+</ul>
+
+<h2 id="5"><span class="no">5</span>More data or better data?</h2>
+<p>Two papers seem to disagree.</p>
+<ul>
+<li><strong>Less is more.</strong> LIMI trained on 78 carefully made runs and scored 73.5% on a benchmark called AgencyBench. The same base model trained on 10,000 other runs scored 47.8%. The lecture adds a warning: the benchmark has 10 tasks and shares many authors with LIMI. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture12.pdf#page=53">slides 53–57</a>]</span></li>
+<li><strong>More is more.</strong> Orchard compared six ways of choosing runs at three sizes. With 512 runs, the best and worst choice were 5.5 points apart. Giving the <em>worst</em> choice four times as many runs added 8.2 points. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture12.pdf#page=58">slides 58–60</a>]</span></li>
+</ul>
+<div class="result"><p><strong>Worked example.</strong> One experiment by the Qwen team shows how both can be true. Each row trains the same model. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture12.pdf#page=68">slide 68</a>]</span></p>
+<div class="scroll"><table>
+<tr><th>Training set</th><th>Runs</th><th>Score</th></tr>
+<tr><td>Random part</td><td>9,139</td><td>21.61</td></tr>
+<tr><td>Best part, chosen by a judge</td><td>9,139</td><td>23.52</td></tr>
+<tr><td>Everything</td><td>19,050</td><td>24.75</td></tr>
+</table></div>
+<ul>
+<li><strong>Same size:</strong> choosing well adds 23.52 − 21.61 = 1.91 points.</li>
+<li><strong>Twice the size:</strong> keeping everything adds 24.75 − 21.61 = 3.14 points over the random part.</li>
+</ul>
+<p>Filtering wins when the number of runs is fixed. It loses here when it means throwing away half of the usable runs. The larger set also took longer to train. All three sets had already passed basic rules, so “everything” does not include obvious junk.</p></div>
+<p>Variety matters as well as size. SWE-smith trained on 700 runs each time, taken from a few repositories or from as many as 100. More repositories gave a better agent with the same number of runs. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture12.pdf#page=65">slides 65–67</a>]</span></p>
+<p><mark>Remove what is wrong, always. Beyond that, choose carefully when data is scarce, and add varied data when it is not.</mark></p>
+
+<h2 id="6"><span class="no">6</span>Common mistakes</h2>
+<ul>
+<li><strong>Using “tests passed” as the only filter.</strong> Read a sample of the passes to see how they passed.</li>
+<li><strong>Screening once.</strong> A pool chosen for last month’s model may be too easy for this one.</li>
+<li><strong>Adding failures without a label.</strong> The model cannot tell which runs to avoid.</li>
+<li><strong>Quoting a small-data result without its benchmark.</strong> Ten tasks cannot show much on their own.</li>
+</ul>
+
+<h2 id="7"><span class="no">7</span>Read next</h2>
+<ul>
+<li><a href="https://arxiv.org/abs/2504.21798">SWE-smith</a>. Read this one first. It builds a large task set and tests how the number of repositories matters.</li>
+<li><a href="https://arxiv.org/abs/2404.12272">Who Validates the Validators?</a> On checking an automatic grader against people. It finds that people change their criteria as they grade.</li>
+<li><a href="https://arxiv.org/abs/2305.11206">LIMA</a>. The earlier “less is more” result, with 1,000 chosen examples for a chat model.</li>
+</ul>
+</main>
+<div class="turn"><a href="11.html">Lecture 11: What Data Do Agents Need?</a><a href="13.html">Lecture 13: Evaluation and Benchmark Design</a></div>
+<script>
+(() => {
+// Shared by every interactive figure. A scene is a pure function of its state; only the state is tweened,
+// so a new target can interrupt a move halfway.
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const $ = (id) => document.getElementById(id);
+const smooth = (u) => { const g = (x) => 1 / (1 + Math.exp(-10 * (x - 0.5))); return (g(u) - g(0)) / (g(1) - g(0)); };
+function mix(a, b, u) {
+  if (typeof b === 'number') return typeof a === 'number' ? a + (b - a) * u : b;
+  if (Array.isArray(b)) return b.map((v, i) => mix(a[i], v, u));
+  if (b && typeof b === 'object') return Object.fromEntries(Object.keys(b).map((k) => [k, mix(a[k], b[k], u)]));
+  return b;
+}
+function scene(draw, start) {
+  let now = start, frame = 0;
+  return (to, ms = 900) => {
+    cancelAnimationFrame(frame);
+    if (still.matches || !ms) { draw(now = to); return; }
+    const from = now, t0 = performance.now();
+    const tick = (t) => {
+      const u = Math.min(1, Math.max(0, (t - t0) / ms));
+      draw(now = u === 1 ? to : mix(from, to, smooth(u)));
+      if (u < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+  };
+}
+function tabs(list, onPick) {
+  const all = [...list.querySelectorAll('[role="tab"]')];
+  const pick = (tab, focus) => {
+    all.forEach((t) => { const on = t === tab; t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; $(t.getAttribute('aria-controls')).hidden = !on; });
+    if (focus) tab.focus();
+    onPick(all.indexOf(tab));
+  };
+  all.forEach((t, i) => {
+    t.addEventListener('click', () => pick(t));
+    t.addEventListener('keydown', (e) => {
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault(); pick(all[(to + all.length) % all.length], true);
+    });
+  });
+  pick(all[0]);
+}
+// Buttons that swap the example inside one figure. Text for one example is marked data-case, with the button's value.
+function examples(group, onPick) {
+  const buttons = [...group.querySelectorAll('button')], cases = group.closest('figure').querySelectorAll('[data-case]');
+  buttons.forEach((b) => b.addEventListener('click', () => {
+    buttons.forEach((o) => o.setAttribute('aria-pressed', o === b));
+    cases.forEach((c) => { c.hidden = c.dataset.case !== b.value; });
+    onPick(+b.value);
+  }));
+}
+
+const svg = $('mixed-svg'), L = 70, R = 530, TOP = 24, BOTTOM = 270;
+const mixed = (p, n) => 1 - p ** n - (1 - p) ** n;
+const X = (p) => L + p * (R - L), Y = (v) => BOTTOM - v * (BOTTOM - TOP);
+const draw = ({ p, n }) => {
+  const m = mixed(p, n), grid = [0, 0.5, 1].map((v) => `<line x1="${L}" x2="${R}" y1="${Y(v)}" y2="${Y(v)}" class="${v ? 'guide' : 'axis'}"/><text x="${L - 10}" y="${Y(v) + 7}" text-anchor="end" class="small">${v * 100}%</text>`).join('');
+  const ticks = [0, 0.5, 1].map((v) => `<text x="${X(v)}" y="${BOTTOM + 28}" text-anchor="${v === 1 ? 'end' : v ? 'middle' : 'start'}" class="small">${v ? v * 100 + '%' : '0%'}</text>`).join('');
+  const line = Array.from({ length: 101 }, (_, i) => `${i ? 'L' : 'M'}${X(i / 100).toFixed(1)} ${Y(mixed(i / 100, n)).toFixed(1)}`).join('');
+  const part = (x, label, v) => `<text x="${x}" y="346" class="small">${label}</text><text x="${x}" y="380">${Math.round(100 * v)}%</text>`;
+  svg.innerHTML = grid + ticks + `<text x="${X(0.75)}" y="${BOTTOM + 28}" text-anchor="middle" class="small">solve rate</text><path d="${line}" class="curve"/><line x1="${X(p)}" x2="${X(p)}" y1="${Y(m)}" y2="${BOTTOM}" class="drop"/><circle cx="${X(p)}" cy="${Y(m)}" r="9" class="g1"/>`
+    + part(70, 'all fail', (1 - p) ** n) + part(240, 'mixed', m) + part(410, 'all pass', p ** n);
+};
+const state = () => ({ p: +$('rate').value / 100, n: +$('tries').value });
+const go = scene(draw, state());
+const update = (ms) => { $('rate-out').textContent = $('rate').value; $('tries-out').textContent = $('tries').value; go(state(), ms); };
+['rate', 'tries'].forEach((id) => $(id).addEventListener('input', () => update(250)));
+update(0);
+
+})();
+</script>
+</body>
+</html>

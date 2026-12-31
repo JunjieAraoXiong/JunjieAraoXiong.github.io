@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lecture 1: What Are Agentic Systems?</title>
+<meta name="description" content="CS 329Z notes. Lecture 1: What Are Agentic Systems?.">
+<script src="assets/page.js"></script>
+<link rel="stylesheet" href="assets/page.css">
+</head>
+<body>
+<header id="top">
+<p class="course"><a href="index.html">CS 329Z study notes</a><span><a href="https://web.stanford.edu/class/cs329z/slides/lecture01.pdf">Slides</a><a href="https://youtu.be/DGI4vucR71w">Video</a></span></p>
+<h1>Lecture 1: What Are Agentic Systems?<br>The Agent Loop and Its Parts</h1>
+</header>
+<nav id="contents" data-page="1" aria-label="Contents">
+<a class="top" href="#top">Lecture 1: What Are Agentic Systems?</a>
+<ol>
+<li><span class="no">1</span><a href="#1">One question, three systems</a></li>
+<li><span class="no">2</span><a href="#2">Who picks the next step?</a></li>
+<li><span class="no">3</span><a href="#3">The agent loop</a></li>
+<li><span class="no">4</span><a href="#4">The parts, one at a time</a></li>
+<li><span class="no">5</span><a href="#5">Why long tasks are hard</a></li>
+<li><span class="no">6</span><a href="#6">Working recipe: does this task need an agent?</a></li>
+<li><span class="no">7</span><a href="#7">What the rest of the course is about</a></li>
+<li><span class="no">8</span><a href="#8">What the speaker recommends</a></li>
+<li><span class="no">9</span><a href="#9">Common mistakes</a></li>
+<li><span class="no">10</span><a href="#10">Takeaways</a></li>
+<li><span class="no">11</span><a href="#11">Papers for later</a></li>
+</ol>
+<details class="figures" open><summary>Figures</summary><ul><li><a href="#loop">1. Same code, two paths</a></li><li><a href="#three">2. From a model to an agent</a></li><li><a href="#chain">3. Small errors, long tasks</a></li></ul></details>
+</nav>
+<main>
+<div class="remark note"><p><strong>Big Picture.</strong> <mark>A language model only writes text. An agent is a program that runs a model in a loop, so that its text can act on something and the result can change what it writes next.</mark> This lecture builds that loop from one small problem, names its parts, and shows why it gets harder to trust as the task gets longer.</p></div>
+
+<div class="remark note"><p><strong>Main notation.</strong></p>
+<div class="scroll"><table>
+<tr><td><i>M</i></td><td>the model: text in, text out</td></tr>
+<tr><td><i>E</i></td><td>the environment: whatever the agent can look at or change</td></tr>
+<tr><td><i>r<sub>t</sub></i></td><td>the reasoning the model writes at step <i>t</i></td></tr>
+<tr><td><i>a<sub>t</sub></i></td><td>the action it picks at step <i>t</i></td></tr>
+<tr><td><i>o<sub>t</sub></i></td><td>the observation that comes back</td></tr>
+<tr><td><i>h<sub>t</sub></i></td><td>the history: everything the model can read after step <i>t</i></td></tr>
+<tr><td><i>p</i>, <i>n</i></td><td>chance that one step works, and the number of steps</td></tr>
+</table></div></div>
+
+<h2 id="1"><span class="no">1</span>One question, three systems</h2>
+<p><strong>The double charge.</strong> A shop gets this message from Maya: “I was charged twice for my mug. Please fix it.” We will use this one message for the whole lecture, and make the system that answers it a little better each time. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture01.pdf#page=56">slide 56</a>]</span></p>
+<p><strong>System 1: the model alone.</strong> Send the message to <i>M</i> and return what it writes. It might say, “Sorry about that! I have refunded the second payment.” Nothing was refunded. The model has never seen Maya’s payments and has no way to move money. It wrote a sentence that fits the question.</p>
+<p><strong>System 2: the model with a lookup.</strong> Now ordinary code fetches Maya’s payments and puts them in the prompt. The model can say what really happened, because the facts are in front of it. Fetching text and adding it to the prompt is called <em>retrieval-augmented generation</em>, or RAG. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture01.pdf#page=57">slide 57</a>]</span> The model still cannot do anything about the payments.</p>
+<p><strong>System 3: the model with a loop.</strong> Now the model may ask for a lookup, read the result, ask for another, and finally ask for a refund. It can look, decide and act.</p>
+<p>The model is the same in all three. <mark>What changed is the system around it.</mark></p>
+<div class="definition"><p><span class="name">Definition 1 (Compound AI system).</span> A system that does a task with several parts working together: one or more calls to a model, plus other parts such as search, code or a database.</p></div>
+<p>Systems 2 and 3 are compound systems. System 1 is not. Building a system is often worth more than waiting for a better model, for reasons you can see in the example:</p>
+<ul>
+<li><strong>Facts.</strong> No amount of training puts today’s payments into the model. A lookup does.</li>
+<li><strong>Control.</strong> Code can refuse a refund above $50. A prompt can only ask the model not to make one.</li>
+<li><strong>Cost.</strong> A small model can sort the messages, and a large one can handle the hard ones.</li>
+</ul>
+
+<h2 id="2"><span class="no">2</span>Who picks the next step?</h2>
+<p>Systems 2 and 3 are both compound, but they differ in one important way. In System 2, we decided in advance that the lookup comes first and the answer second. In System 3, the model decides.</p>
+<div class="definition"><p><span class="name">Definition 2 (Workflow and agent).</span> In a <strong>workflow</strong>, code written in advance fixes the steps and their order. In an <strong>agent</strong>, the model picks the next step after seeing the result of the last one.</p></div>
+<p>In words: <mark>to tell them apart, ask who chooses what happens next.</mark> <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture01.pdf#page=56">slide 56</a>]</span></p>
+<p><strong>Back to the double charge.</strong> Two different things could have happened to Maya.</p>
+<ul>
+<li><strong>Case A: one order, paid twice.</strong> The payment system made a mistake. Refund one payment.</li>
+<li><strong>Case B: two orders, a minute apart.</strong> Maya may have pressed the button twice, or may want two mugs. Refunding without asking could be wrong.</li>
+</ul>
+<p>The first step is the same in both cases: look at the payments. The second step depends on what the first one shows. That is the sign that an agent may help.</p>
+<div class="remark intuition"><p><strong>Intuition.</strong> A workflow is a recipe. An agent is a cook who tastes the food and decides what to add. The recipe is cheaper, faster and the same every time. You want the cook when nobody can write the recipe in advance.</p></div>
+<div class="remark warning"><p><strong>Warning.</strong> “Agent” does not mean “better”. We could also handle Maya with a workflow that has an <code>if</code> for each case. With two cases, that is the right choice. With fifty cases that nobody has listed, it is not.</p></div>
+
+<h2 id="3"><span class="no">3</span>The agent loop</h2>
+<p>Here is System 3 in full. The idea is simple: keep a history, let the model read it, do what it asks, add the result, and repeat.</p>
+<div class="definition"><p><span class="name">Definition 3 (Agent loop).</span> Start with the task as the history, <i>h</i><sub>0</sub>. At each step <i>t</i> = 1, 2, …</p>
+<p class="eq">(<i>r<sub>t</sub></i>, <i>a<sub>t</sub></i>) = <i>M</i>(<i>h</i><sub><i>t</i>−1</sub>)</p>
+<p class="eq"><i>o<sub>t</sub></i> = <i>E</i>(<i>a<sub>t</sub></i>)</p>
+<p class="eq"><i>h<sub>t</sub></i> = <i>h</i><sub><i>t</i>−1</sub> followed by <i>r<sub>t</sub></i>, <i>a<sub>t</sub></i>, <i>o<sub>t</sub></i></p>
+<p>Stop when the model gives a final answer, or when <i>t</i> reaches a limit.</p></div>
+<p>In words: the model <em>thinks</em> and <em>acts</em>, the environment <em>answers</em>, and everything is written down so the next step can use it. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture01.pdf#page=29">slides 29–32</a>]</span> The same thing in code:</p>
+<pre><code>history = [task]                       # h_0
+for t in range(1, LIMIT + 1):
+    reply = model(history, tools)      # r_t and a_t
+    history.append(reply)
+    if reply.is_final:
+        return reply.text
+    result = run(reply.action)         # o_t
+    history.append(result)             # now h_t
+return "Stopped at the limit."</code></pre>
+<p><strong>Back to the double charge.</strong> Give the agent four tools: list payments, list orders, list refunds, and refund a payment. Follow both cases one step at a time.</p>
+<figure class="live" id="loop"><figcaption><strong>Figure 1 (Same code, two paths).</strong> Pick a case and move through the steps. The task and the program are identical. The first observation is what sends the agent a different way.</figcaption>
+<div class="steps js-only" id="loop-tabs" role="tablist" aria-label="What happened to Maya">
+<button type="button" role="tab" id="loop-t0" aria-controls="loop-p0" aria-selected="true">Case A: one order</button>
+<button type="button" role="tab" id="loop-t1" aria-controls="loop-p1" aria-selected="false">Case B: two orders</button>
+</div>
+<div class="slide js-only"><label for="loop-step">Step <i>t</i>: <output id="loop-out">0</output></label><input type="range" id="loop-step" min="0" max="4" value="0"></div>
+<div class="sheet" id="loop-p0" role="tabpanel" aria-labelledby="loop-t0"><ol class="trace" start="0">
+<li><b>Task</b> “I was charged twice for my mug. Please fix it.”</li>
+<li><b>Think</b> See what was charged. <br><b>Act</b> <code>list_payments("maya")</code> <br><b>See</b> P-41: $18, order 812. P-42: $18, order 812.</li>
+<li><b>Think</b> One order, two payments. Was one already refunded? <br><b>Act</b> <code>list_refunds(812)</code> <br><b>See</b> No refunds.</li>
+<li><b>Think</b> P-42 is a duplicate. <br><b>Act</b> <code>refund("P-42")</code> <br><b>See</b> Refunded $18.</li>
+<li><b>Final</b> “You were charged twice for order 812. I refunded $18.”</li>
+</ol></div>
+<div class="sheet" id="loop-p1" role="tabpanel" aria-labelledby="loop-t1"><ol class="trace" start="0">
+<li><b>Task</b> “I was charged twice for my mug. Please fix it.”</li>
+<li><b>Think</b> See what was charged. <br><b>Act</b> <code>list_payments("maya")</code> <br><b>See</b> P-41: $18, order 812. P-42: $18, order 813.</li>
+<li><b>Think</b> Two orders, not one. What is in them? <br><b>Act</b> <code>list_orders("maya")</code> <br><b>See</b> 812: one mug, 14:02. 813: one mug, 14:03.</li>
+<li><b>Think</b> Perhaps an accident, perhaps two mugs. I should ask. <br><b>Final</b> “You placed two orders a minute apart. Shall I cancel the second one?”</li>
+</ol></div>
+<p class="general"><strong>In general.</strong> The code fixes the loop. The observations choose the path. If the path never changes from one task to the next, you do not need the loop.</p>
+</figure>
+<div class="remark checkpoint"><p><strong>Checkpoint.</strong> In Case A, what is in <i>h</i><sub>1</sub>? The task, the first thought, the first action, and the two payments. The refund list is not there yet. The model at step 2 knows only <i>h</i><sub>1</sub>.</p></div>
+
+<figure class="pic" id="three"><figcaption><strong>Figure 2 (From a model to an agent).</strong> A is a model alone: text in, text out. B is the loop from this section. C adds what the next section explains: memory, and reasoning before acting.</figcaption>
+<a class="open" href="assets/img/agent.webp"><img src="assets/img/agent.webp" width="1399" height="813" loading="lazy" alt="A: a language model turns input text into output text. B: the model sits in a loop, sending actions to an environment and receiving observations. C: the same loop, with memory that is read and written and with reasoning inside the agent."></a>
+<p class="credit">Picture: <a href="https://arxiv.org/abs/2309.02427">Cognitive Architectures for Language Agents</a> (Sumers, Yao, Narasimhan and others, 2023), <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. <a href="assets/img/agent.webp">Full size</a></p>
+</figure>
+
+<h2 id="4"><span class="no">4</span>The parts, one at a time</h2>
+<p>The loop has five parts. Each one is there because something goes wrong without it. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture01.pdf#page=30">slides 30–32, 53</a>]</span></p>
+
+<h3>Model</h3>
+<p>The model <i>M</i> reads the history and writes the next piece of text. It keeps nothing between calls. If something is not in <i>h</i><sub><i>t</i>−1</sub>, and was not learned in training, then for the model it does not exist.</p>
+
+<h3>Reasoning</h3>
+<p>Why write <i>r<sub>t</sub></i> at all, and not go straight to the action? Because the step from what you see to what you should do can be large. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture01.pdf#page=33">slides 33–34</a>]</span> The payment list does not say “refund” or “ask”. The sentence “one order, two payments” closes the gap, and the action follows from it.</p>
+<p>Reasoning needs acting too. A model that only reasons can start from a wrong guess (“there must be a duplicate”) and argue neatly from there. <mark>Reasoning picks a useful action, and the observation corrects the reasoning.</mark></p>
+
+<h3>Tools</h3>
+<p>A tool is a function the model may ask for. The model writes the request, and your program runs it:</p>
+<pre><code>{"name": "refund", "arguments": {"payment": "P-42"}}</code></pre>
+<p>Each call goes through four stages. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture01.pdf#page=58">slide 58</a>]</span></p>
+<ol>
+<li><strong>Select.</strong> The model picks <code>refund</code> from the list of tools it was shown.</li>
+<li><strong>Fill in.</strong> It takes <code>P-42</code> from the history.</li>
+<li><strong>Validate.</strong> Your program checks the request. Does P-42 exist? Is the amount allowed?</li>
+<li><strong>Execute.</strong> Your program does it, and the result becomes <i>o<sub>t</sub></i>.</li>
+</ol>
+<p>The model controls stages 1 and 2. You control 3 and 4, and that is where safety rules belong.</p>
+<p>Connecting every app to every tool by hand is a lot of work. The <em>Model Context Protocol</em>, or MCP, is a shared standard for it: a tool offered through MCP can be used by any app that supports MCP. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture01.pdf#page=59">slide 59</a>]</span></p>
+
+<h3>Memory</h3>
+<p>The history is the agent’s memory for this one task. It has two limits: the model can read only so much, and the history is gone when the task ends. For anything longer, the agent has to save things outside the history and look them up again. It helps to sort them by content. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture01.pdf#page=45">slides 45–49</a>]</span></p>
+<div class="scroll"><table>
+<tr><th>Kind</th><th>What it keeps</th><th>For Maya’s shop</th></tr>
+<tr><td>Episodic</td><td>What happened</td><td>“On 3 March we refunded P-42.”</td></tr>
+<tr><td>Semantic</td><td>Facts</td><td>“Maya prefers email.”</td></tr>
+<tr><td>Procedural</td><td>How to do things</td><td>The steps for checking a double charge</td></tr>
+</table></div>
+
+<h3>Environment</h3>
+<p>The environment <i>E</i> is everything on the other side of the action: here, the shop’s database and payment system. It is the only part that can tell the agent it was wrong.</p>
+<div class="remark checkpoint"><p><strong>Checkpoint.</strong> The agent refunds P-42. The next day Maya writes again, and the agent refunds P-41 as well. Which part was missing? Memory between tasks. Checking the refund list first would also have caught it, because the environment remembers even when the agent does not.</p></div>
+
+<h2 id="5"><span class="no">5</span>Why long tasks are hard</h2>
+<p>A chatbot’s mistake is one bad answer. An agent’s mistake goes into the history, and every later step builds on it. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture01.pdf#page=61">slide 61</a>]</span> We can work out how fast this adds up.</p>
+<div class="result"><p><strong>Result 1 (All steps work).</strong> Suppose a task needs <i>n</i> steps, each step works with chance <i>p</i>, and the steps are independent. Then</p>
+<p class="eq"><i>P</i>(all <i>n</i> steps work) = <i>p<sup>n</sup></i></p></div>
+<p><strong>Why.</strong> All the steps must work, and for independent events the chance of “this and that” is the product. Multiply <i>p</i> by itself <i>n</i> times.</p>
+<p><strong>Plug in.</strong> Say each step works 95% of the time.</p>
+<ul>
+<li>Maya’s task has 4 steps: 0.95<sup>4</sup> ≈ 0.81.</li>
+<li>A task with 20 steps: 0.95<sup>20</sup> ≈ 0.36.</li>
+</ul>
+<p>The agent is equally good at each step in both cases. <mark>A step that is right 95% of the time still gives a 20-step task that usually fails.</mark></p>
+<p><strong>Now add a check.</strong> Suppose that after each step something looks for a mistake. It notices a share <i>c</i> of the failed steps, and the agent then gets one more try at that step. A step now works if it works the first time, <em>or</em> if it fails, the failure is noticed, and the second try works.</p>
+<div class="result"><p><strong>Result 2 (With a check and one retry).</strong> The chance that a step ends up right becomes</p>
+<p class="eq"><i>q</i> = <i>p</i> + (1 − <i>p</i>) <i>c</i> <i>p</i></p>
+<p>and all <i>n</i> steps end up right with chance <i>q<sup>n</sup></i>. This assumes that the check never rejects a good step.</p></div>
+<p><strong>Plug in.</strong> With <i>p</i> = 0.95 and a check that notices 80% of the failures:</p>
+<p class="eq"><i>q</i> = 0.95 + 0.05 × 0.8 × 0.95 = 0.988</p>
+<p class="eq"><i>q</i><sup>20</sup> = 0.988<sup>20</sup> ≈ 0.79</p>
+<p>The 20-step task goes from 36% to 79%, and the model did not get any better.</p>
+<figure class="live" id="chain"><figcaption><strong>Figure 3 (Small errors, long tasks).</strong> Set how often one step works, how many steps there are, and how many failures the check notices. Grey is without the check. Blue is with it.</figcaption>
+<div class="slide js-only"><label for="each">Each step, <i>p</i>: <output id="each-out">95</output>%</label><input type="range" id="each" min="80" max="100" value="95"></div>
+<div class="slide js-only"><label for="steps">Steps, <i>n</i>: <output id="steps-out">20</output></label><input type="range" id="steps" min="1" max="50" value="20"></div>
+<div class="slide js-only"><label for="catch">Noticed, <i>c</i>: <output id="catch-out">80</output>%</label><input type="range" id="catch" min="0" max="100" step="5" value="80"></div>
+<svg id="chain-svg" class="plain" viewBox="0 0 640 290" role="img" aria-label="Chance that all steps work against the number of steps, with and without a check"></svg>
+<p class="general"><strong>In general.</strong> The chance falls as a power of the number of steps. You can fight that in three ways: raise <i>p</i>, shorten the task, or notice more failures.</p>
+</figure>
+<div class="remark warning"><p><strong>Warning.</strong> Real steps are not independent. One wrong belief can spoil every step after it, and a good agent sometimes notices its own mistakes. Use the formula to see the shape of the problem, not to predict a real success rate.</p></div>
+
+<h2 id="6"><span class="no">6</span>Working recipe: does this task need an agent?</h2>
+<ol>
+<li><strong>Say what “done” means.</strong> Write down how you would check the result. If you cannot, no design will save you.</li>
+<li><strong>Try one model call.</strong> Are all the facts it needs already in the prompt? If so, stop here.</li>
+<li><strong>Try to write the steps.</strong> If the same steps work every time, build a workflow.</li>
+<li><strong>Otherwise build the loop.</strong> List what the agent must be able to see and do. Each item becomes a tool.</li>
+<li><strong>Put limits in code.</strong> Limit the steps, limit the money, and ask a person before anything that cannot be undone.</li>
+<li><strong>Add a check</strong> wherever a wrong step would be expensive.</li>
+</ol>
+<div class="result"><p><strong>Worked example (my example).</strong> Two requests arrive at the shop’s office. Use the recipe on both.</p>
+<p><strong>Request 1: “Every Friday, email me the ten most common complaints.”</strong></p>
+<ul>
+<li><strong>Done</strong> means ten complaints with correct counts.</li>
+<li><strong>One call?</strong> No. The week’s messages have to be fetched first.</li>
+<li><strong>Fixed steps?</strong> Yes: fetch, label each message with a model, count with code, write the email. It is a workflow.</li>
+</ul>
+<p><strong>Request 2: “The checkout page has been failing since this morning. Find out why.”</strong></p>
+<ul>
+<li><strong>Done</strong> means the failing checkout test passes again.</li>
+<li><strong>Fixed steps?</strong> No. After reading the error, the next step might be the logs, the code or the payment provider. It is an agent.</li>
+<li><strong>Tools:</strong> read logs, read code, run tests. <strong>Limits:</strong> it may propose a fix, but a person releases it.</li>
+<li><strong>Check:</strong> run the whole test suite after the change, not only the failing test.</li>
+</ul></div>
+
+<h2 id="7"><span class="no">7</span>What the rest of the course is about</h2>
+<p>Building an agent is work on three layers. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture01.pdf#page=55">slide 55</a>]</span> The <strong>system</strong> is everything above: loop, tools, memory. The <strong>data</strong> is the examples it learns from and the context it reads. The <strong>evals</strong> are the tests that tell you whether it works. Five problems keep coming back. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture01.pdf#page=61">slides 61–65</a>]</span></p>
+<div class="scroll"><table>
+<tr><th>Problem</th><th>In Maya’s shop</th><th>Lectures</th></tr>
+<tr><td>Reliability</td><td>The same message gets a refund on Monday and a question on Tuesday.</td><td><a href="5.html">5</a>, <a href="6.html">6</a>, <a href="8.html">8</a></td></tr>
+<tr><td>Long tasks</td><td>After 40 messages the agent forgets that it already refunded P-42.</td><td><a href="2.html">2</a>, <a href="7.html">7</a></td></tr>
+<tr><td>Training</td><td>All you know is “solved” or “not solved”, and not which step was wrong.</td><td><a href="9.html">9</a>, <a href="11.html">11</a>, <a href="12.html">12</a></td></tr>
+<tr><td>Safety</td><td>It solves the complaint by refunding every order Maya ever made.</td><td><a href="17.html">17</a></td></tr>
+<tr><td>Evaluation</td><td>Maya is happy, but was the refund correct?</td><td><a href="10.html">10</a>, <a href="13.html">13</a>, <a href="15.html">15</a></td></tr>
+</table></div>
+<p>Look at the safety row again. The complaint is resolved and the shop is worse off. <mark>Finishing the task and behaving well are two separate questions.</mark></p>
+
+<h2 id="8"><span class="no">8</span>What the speaker recommends</h2>
+<p>These are Diyi Yang’s own views from the lecture, not measured results.</p>
+<ul class="advice">
+<li><strong>Ask which layer is broken.</strong> When an agent does badly, first decide whether the fault is in the system, the data or the evaluation. Only then change something. <span class="src">[<a href="https://youtu.be/DGI4vucR71w?t=3341">video 55:41</a>]</span></li>
+<li><strong>Do not add agents just to get a better score.</strong> Several agents helped when single models were weak. With strong models, the gain in quality is small. Good reasons that remain are speed, and keeping private data with one agent. <span class="src">[<a href="https://youtu.be/DGI4vucR71w?t=2507">video 41:47</a>]</span></li>
+<li><strong>Do not trust an agent’s praise.</strong> It may give your work five out of five to be nice. <span class="src">[<a href="https://youtu.be/DGI4vucR71w?t=4021">video 67:01</a>]</span></li>
+<li><strong>Take evaluation seriously.</strong> The lecture calls it one of the undervalued parts of building agents. <span class="src">[<a href="https://youtu.be/DGI4vucR71w?t=3720">video 62:00</a>]</span></li>
+</ul>
+
+<h2 id="9"><span class="no">9</span>Common mistakes</h2>
+<ul>
+<li><strong>Believing “I have refunded it”.</strong> That is text from the model. <em>Instead:</em> look for the refund in the environment.</li>
+<li><strong>Building an agent for fixed steps.</strong> You pay for choices nobody needs. <em>Instead:</em> write a workflow.</li>
+<li><strong>Putting a rule only in the prompt.</strong> “Never refund more than $50” is a request. <em>Instead:</em> have the refund function refuse.</li>
+<li><strong>Judging by one good run.</strong> It shows that success is possible. <em>Instead:</em> run the task many times and count.</li>
+</ul>
+
+<h2 id="10"><span class="no">10</span>Takeaways</h2>
+<ul>
+<li>An <strong>agent</strong> is a model in a loop: think, act, see, write it down, repeat.</li>
+<li>In a <strong>workflow</strong> the code picks the next step. In an agent the model does.</li>
+<li>The <strong>history</strong> is all the model knows about the task. The <strong>environment</strong> is what can prove it wrong.</li>
+<li>Your program runs the tools, so <strong>limits belong in code</strong>.</li>
+<li>Over <i>n</i> steps, success falls like <i>p<sup>n</sup></i>. <strong>Checks</strong> along the way win much of it back.</li>
+</ul>
+
+<h2 id="11"><span class="no">11</span>Papers for later</h2>
+<p>These are the readings behind this lecture. What each one shows, and why it matters here, will be added later.</p>
+<ul>
+<li><a href="https://bair.berkeley.edu/blog/2024/02/18/compound-ai-systems/">The Shift from Models to Compound AI Systems</a></li>
+<li><a href="https://lilianweng.github.io/posts/2023-06-23-agent/">LLM Powered Autonomous Agents</a></li>
+<li><a href="https://arxiv.org/abs/2407.01502">AI Agents That Matter</a></li>
+<li><a href="https://arxiv.org/abs/2210.03629">ReAct</a></li>
+</ul>
+<p class="sources"><strong>Sources.</strong> The agent loop, its parts, the kinds of memory and the five problems are from the lecture. Maya’s shop, the recipe and Results 1 and 2 are my additions.</p>
+</main>
+<div class="turn"><span></span><a href="2.html">Lecture 2: LLMs for Builders</a></div>
+<script>
+(() => {
+// Shared by every interactive figure. A scene is a pure function of its state; only the state is tweened,
+// so a new target can interrupt a move halfway.
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const $ = (id) => document.getElementById(id);
+const smooth = (u) => { const g = (x) => 1 / (1 + Math.exp(-10 * (x - 0.5))); return (g(u) - g(0)) / (g(1) - g(0)); };
+function mix(a, b, u) {
+  if (typeof b === 'number') return typeof a === 'number' ? a + (b - a) * u : b;
+  if (Array.isArray(b)) return b.map((v, i) => mix(a[i], v, u));
+  if (b && typeof b === 'object') return Object.fromEntries(Object.keys(b).map((k) => [k, mix(a[k], b[k], u)]));
+  return b;
+}
+function scene(draw, start) {
+  let now = start, frame = 0;
+  return (to, ms = 900) => {
+    cancelAnimationFrame(frame);
+    if (still.matches || !ms) { draw(now = to); return; }
+    const from = now, t0 = performance.now();
+    const tick = (t) => {
+      const u = Math.min(1, Math.max(0, (t - t0) / ms));
+      draw(now = u === 1 ? to : mix(from, to, smooth(u)));
+      if (u < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+  };
+}
+function tabs(list, onPick) {
+  const all = [...list.querySelectorAll('[role="tab"]')];
+  const pick = (tab, focus) => {
+    all.forEach((t) => { const on = t === tab; t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; $(t.getAttribute('aria-controls')).hidden = !on; });
+    if (focus) tab.focus();
+    onPick(all.indexOf(tab));
+  };
+  all.forEach((t, i) => {
+    t.addEventListener('click', () => pick(t));
+    t.addEventListener('keydown', (e) => {
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault(); pick(all[(to + all.length) % all.length], true);
+    });
+  });
+  pick(all[0]);
+}
+// Buttons that swap the example inside one figure. Text for one example is marked data-case, with the button's value.
+function examples(group, onPick) {
+  const buttons = [...group.querySelectorAll('button')], cases = group.closest('figure').querySelectorAll('[data-case]');
+  buttons.forEach((b) => b.addEventListener('click', () => {
+    buttons.forEach((o) => o.setAttribute('aria-pressed', o === b));
+    cases.forEach((c) => { c.hidden = c.dataset.case !== b.value; });
+    onPick(+b.value);
+  }));
+}
+
+// Figure 1: the trace is plain HTML. The slider only reveals it, so it reads in full with scripts off.
+const step = $('loop-step'); let panel = $('loop-p0');
+const reveal = () => {
+  const items = [...panel.querySelectorAll('li')], t = Math.min(+step.value, items.length - 1);
+  items.forEach((li, i) => { li.style.visibility = i > t ? 'hidden' : ''; li.classList.toggle('now', i === t); });
+  $('loop-out').textContent = `${t} of ${items.length - 1}`;
+};
+step.addEventListener('input', reveal);
+tabs($('loop-tabs'), (i) => { panel = $('loop-p' + i); step.max = panel.querySelectorAll('li').length - 1; reveal(); });
+
+// Figure 2: p^n, and q^n with q = p + (1-p)cp.
+const svg = $('chain-svg'), X = (n) => 70 + (n - 1) / 49 * 550, Y = (v) => 235 - 200 * v;
+const draw = ({ p, n, c }) => {
+  const q = p + (1 - p) * c * p, line = (s) => Array.from({ length: 50 }, (_, i) => `${X(i + 1).toFixed(1)},${Y(s ** (i + 1)).toFixed(1)}`).join(' ');
+  const a = p ** n, b = q ** n, right = n > 34, side = right ? 'end' : 'start', dx = right ? -16 : 16, apart = Math.abs(b - a) > 0.13;
+  svg.innerHTML = [0, 0.5, 1].map((g) => `<line class="guide" x1="70" x2="620" y1="${Y(g)}" y2="${Y(g)}"/><text class="small" x="60" y="${Y(g) + 7}" text-anchor="end">${g * 100}%</text>`).join('')
+    + `<polyline class="run" style="stroke:#9a9a9a" points="${line(p)}"/><polyline class="run a" points="${line(q)}"/><line class="drop" x1="${X(n)}" x2="${X(n)}" y1="${Y(0)}" y2="${Y(b)}"/>`
+    + `<circle cx="${X(n)}" cy="${Y(a)}" r="8" fill="#9a9a9a"/><circle class="hit" cx="${X(n)}" cy="${Y(b)}" r="9"/>`
+    + `<text x="${X(n) + dx}" y="${Y(b) + (b > 0.88 ? 32 : -12)}" text-anchor="${side}">${Math.round(100 * b)}%</text>`
+    + (apart ? `<text x="${X(n) + dx}" y="${Y(a) - 10}" text-anchor="${side}" class="small">${Math.round(100 * a)}%</text>` : '')
+    + `<text class="small" x="70" y="272" text-anchor="middle">1</text><text class="small" x="345" y="272" text-anchor="middle">steps, n</text><text class="small" x="620" y="272" text-anchor="middle">50</text>`;
+};
+const state = () => ({ p: +$('each').value / 100, n: +$('steps').value, c: +$('catch').value / 100 });
+const go = scene(draw, state());
+const update = (ms) => { ['each', 'steps', 'catch'].forEach((id) => { $(id + '-out').textContent = $(id).value; }); go(state(), ms); };
+['each', 'steps', 'catch'].forEach((id) => $(id).addEventListener('input', () => update(250)));
+update(0);
+
+})();
+</script>
+</body>
+</html>

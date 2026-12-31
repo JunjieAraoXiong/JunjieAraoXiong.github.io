@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lecture 2: LLMs for Builders</title>
+<meta name="description" content="CS 329Z notes. Lecture 2: LLMs for Builders.">
+<script src="assets/page.js"></script>
+<link rel="stylesheet" href="assets/page.css">
+</head>
+<body>
+<header id="top">
+<p class="course"><a href="index.html">CS 329Z study notes</a><span><a href="https://web.stanford.edu/class/cs329z/slides/lecture02.pdf">Slides</a><a href="https://youtu.be/Vr1NzH8bT44">Video</a></span></p>
+<h1>Lecture 2: LLMs for Builders<br>Sampling, Context, Training, and Structured Output</h1>
+</header>
+<nav id="contents" data-page="2" aria-label="Contents">
+<a class="top" href="#top">Lecture 2: LLMs for Builders</a>
+<ol>
+<li><span class="no">1</span><a href="#1">A model only predicts the next token</a></li>
+<li><span class="no">2</span><a href="#2">Choosing the next token</a></li>
+<li><span class="no">3</span><a href="#3">Why long context is expensive</a></li>
+<li><span class="no">4</span><a href="#4">What training leaves behind</a></li>
+<li><span class="no">5</span><a href="#5">Spending more at answer time</a></li>
+<li><span class="no">6</span><a href="#6">Output that a program can read</a></li>
+<li><span class="no">7</span><a href="#7">Deciding what goes in the context</a></li>
+<li><span class="no">8</span><a href="#8">Common mistakes</a></li>
+<li><span class="no">9</span><a href="#9">Read next</a></li>
+</ol>
+<details class="figures" open><summary>Figures</summary><ul><li><a href="#sampling">1. Temperature and top-p</a></li></ul></details>
+</nav>
+<main>
+<p>You can build an agent without training a model, but how the model was built decides what it costs and how it fails. This lecture covers the parts an agent builder runs into: how it picks words, why long inputs are expensive, what training taught it, and how to get output that a program can use.</p>
+
+<h2 id="1"><span class="no">1</span>A model only predicts the next token</h2>
+<div class="definition"><p><span class="name">Definition (Language model).</span> A model that reads a sequence of <em>tokens</em> (words or pieces of words) and gives a probability to every token that could come next. To write text, it picks one, adds it to the sequence, and repeats.</p></div>
+<p>After “The class was about”, the lecture’s model gives “to” a probability of 0.32, “as” 0.05 and “the” 0.04, followed by a long tail. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture02.pdf#page=8">slides 8–17</a>]</span></p>
+<p>Everything an agent does goes through this step. A tool call is also predicted text. <mark>The model does not run anything. It writes tokens, and your program decides what they do.</mark></p>
+
+<h2 id="2"><span class="no">2</span>Choosing the next token</h2>
+<p>The model supplies probabilities. A separate rule, called the decoding strategy, picks the token. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture02.pdf#page=18">slides 18–22</a>]</span></p>
+<ul>
+<li><strong>Greedy.</strong> Always take the likeliest token.</li>
+<li><strong>Temperature.</strong> Divide the model’s raw scores by a number <i>T</i> before turning them into probabilities. Below 1, the favourite gains. Above 1, the options even out.</li>
+<li><strong>Top-k.</strong> Keep only the <i>k</i> likeliest tokens, then sample.</li>
+<li><strong>Top-p, or nucleus.</strong> Keep the smallest set of likeliest tokens whose probabilities add up to <i>p</i>, then sample. The set shrinks when the model is sure and grows when it is not.</li>
+</ul>
+<figure class="live" id="sampling"><figcaption><strong>Figure 1 (Temperature and top-p).</strong> The ten likeliest words after “The class was about to”, using the lecture’s numbers and treating them as the only options. Blue words can be picked. Grey words are cut by top-p.</figcaption>
+<div class="slide js-only"><label for="temp">Temperature: <output id="temp-out">1.0</output></label><input type="range" id="temp" min="0.2" max="2" step="0.1" value="1"></div>
+<div class="slide js-only"><label for="topp">Top-p: <output id="topp-out">0.80</output></label><input type="range" id="topp" min="0.1" max="1" step="0.05" value="0.8"></div>
+<svg id="sampling-svg" class="plain" viewBox="0 0 640 420" role="img" aria-label="Bars for the probability of ten next words, with the words kept by top-p in blue"></svg>
+<p class="general"><strong>In general.</strong> Temperature changes the shape of the distribution. Top-p cuts off its tail. Low values of either one make the output more predictable.</p>
+</figure>
+<p>Predictable work such as code and maths usually suits a low temperature. Brainstorming suits a higher one. <mark>A low temperature makes a model more consistent, not more correct.</mark> If its favourite answer is wrong, it will repeat that answer.</p>
+
+<h2 id="3"><span class="no">3</span>Why long context is expensive</h2>
+<p>Most language models are <em>transformers</em>. Their main operation is <em>attention</em>: each token looks back at every earlier token and takes in information from the ones that matter to it.</p>
+<p>If every token looks at every earlier one, the work grows with the square of the length. Twice the text needs about four times the attention work. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture02.pdf#page=61">slide 61</a>]</span></p>
+<p>Serving a model has two phases. <em>Prefill</em> reads the whole prompt, and sets how long you wait for the first token. <em>Decode</em> then writes one token at a time. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture02.pdf#page=123">slides 123–135</a>]</span></p>
+<div class="definition"><p><span class="name">Definition (KV cache).</span> Saved results of attention for the tokens already read. With it, the model processes only new tokens instead of reading everything again. It is valid only while the text before those tokens stays exactly the same.</p></div>
+<div class="result"><p><strong>Worked example (my example).</strong> An agent starts with 5,000 tokens of instructions and tool descriptions. It makes 20 model calls, and the history grows by 1,000 tokens between calls.</p>
+<ul>
+<li><strong>Without a cache</strong>, the calls read 5,000 + 6,000 + … + 24,000 = 290,000 tokens.</li>
+<li><strong>With a cache</strong>, each token is read once: 5,000 + 19 × 1,000 = 24,000.</li>
+<li><strong>With the current time on the first line</strong>, the start of the prompt changes on every call. Nothing after it can be reused, and you are back near 290,000.</li>
+</ul></div>
+<p><mark>Add new material at the end of the context, and leave the beginning alone.</mark> <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture02.pdf#page=168">slides 168–169</a>]</span></p>
+<p><em>Linear attention</em> avoids the growth by keeping a fixed-size summary of the past. It is cheaper for long inputs, but a summary loses detail, so exact recall is harder. Some models mix both kinds of layer. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture02.pdf#page=83">slides 83–90</a>]</span></p>
+
+<h2 id="4"><span class="no">4</span>What training leaves behind</h2>
+<p>Training happens in stages, and each one explains some of the behaviour you see. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture02.pdf#page=101">slides 101–118</a>]</span></p>
+<div class="scroll"><table>
+<tr><th>Stage</th><th>What the model learns from</th><th>What you notice</th></tr>
+<tr><td>Pretraining</td><td>Predicting huge amounts of text</td><td>Broad knowledge that stops at a date</td></tr>
+<tr><td>Midtraining</td><td>More text from chosen areas, such as code</td><td>Strength in those areas</td></tr>
+<tr><td>Instruction tuning</td><td>Examples of requests and good replies</td><td>It answers instead of continuing your text</td></tr>
+<tr><td>Human preferences</td><td>People choosing between replies</td><td>Helpful tone, but also flattery</td></tr>
+<tr><td>Verifiable rewards</td><td>Checks such as unit tests or exact answers</td><td>Better maths and code</td></tr>
+</table></div>
+<p>People reward answers they like, which can teach a model to agree with them. A test cannot be flattered, but it can be tricked, so the model learns whatever the checker accepts. <mark>A model is most dependable where its training could be checked.</mark></p>
+
+<h2 id="5"><span class="no">5</span>Spending more at answer time</h2>
+<p>You can also improve answers without changing the model, by letting it compute more. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture02.pdf#page=138">slides 138–148</a>]</span></p>
+<ul>
+<li><strong>Think longer.</strong> Reasoning models write out intermediate steps before answering. Many let you set the effort. More effort costs more time and tokens.</li>
+<li><strong>Try many times and check.</strong> On a set of real software issues, one open model solved 15.9% with one try. With 250 tries, at least one was right for 56%.</li>
+<li><strong>Try many times and vote.</strong> With no checker, take the most common answer. This is called <em>self-consistency</em>.</li>
+</ul>
+<p>The 56% counts an issue as solved if any try passes the tests. Without tests, you would still have to find the good one among 250. <mark>Extra tries pay off most when you have a reliable way to check them.</mark></p>
+
+<h2 id="6"><span class="no">6</span>Output that a program can read</h2>
+<p>When a model’s reply feeds the next piece of code, both sides must agree on its form. Asking for JSON in the prompt usually works. Constrained decoding makes sure of it. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture02.pdf#page=151">slides 151–159</a>]</span></p>
+<div class="definition"><p><span class="name">Definition (Constrained decoding).</span> At each step, the tokens that would break the required format are ruled out, and the model chooses among the rest.</p></div>
+<p>Suppose a field must be one of three labels:</p>
+<pre><code>{"intent": "meeting" | "intro" | "follow-up"}</code></pre>
+<p>After <code>{"intent": "</code>, only tokens that begin one of those labels are allowed. The reply always parses. It can still be the wrong label. <mark>Constrained decoding guarantees the form, not the content.</mark></p>
+
+<h2 id="7"><span class="no">7</span>Deciding what goes in the context</h2>
+<p>An agent’s context holds instructions, tool descriptions, past messages, tool results and files. <em>Context engineering</em> means choosing what to include on each call. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture02.pdf#page=160">slides 160–171</a>]</span></p>
+<p>Filling the window does not work well, even when everything fits. Models get worse at using their input as it grows, which is called <em>context rot</em>. On Oolong, a test that needs many small facts combined, GPT-5, Claude Sonnet 4 and Gemini 2.5 Pro all scored below 50% at 128,000 tokens.</p>
+<ul>
+<li><strong>Keep it small.</strong> Offer few tools, and fetch files when they are needed.</li>
+<li><strong>Compact with care.</strong> <em>Compaction</em> replaces a long history with a summary. The lecture shows a report of an agent whose compaction dropped the instruction to ask first. It then began deleting emails.</li>
+</ul>
+
+<h2 id="8"><span class="no">8</span>Common mistakes</h2>
+<ul>
+<li><strong>Setting the temperature to 0 to stop made-up facts.</strong> It removes variety. The false belief is still there.</li>
+<li><strong>Putting something that changes at the top of the prompt.</strong> A clock or a reordered tool list throws away the cache.</li>
+<li><strong>Trusting output because it parses.</strong> Check the values too.</li>
+</ul>
+
+<h2 id="9"><span class="no">9</span>Read next</h2>
+<ul>
+<li><a href="https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents">Effective Context Engineering for AI Agents</a> (Anthropic). Read this one first. It is the most practical, and expands the last section.</li>
+<li><a href="https://arxiv.org/abs/1706.03762">Attention Is All You Need</a>. The transformer paper. Its table comparing layer types explains the cost of long context.</li>
+<li><a href="https://arxiv.org/abs/2006.16236">Transformers are RNNs</a>. Shows how linear attention replaces the full history with a running summary.</li>
+</ul>
+</main>
+<div class="turn"><a href="1.html">Lecture 1: What Are Agentic Systems?</a><a href="3.html">Lecture 3: Retrieval-Augmented Generation</a></div>
+<script>
+(() => {
+// Shared by every interactive figure. A scene is a pure function of its state; only the state is tweened,
+// so a new target can interrupt a move halfway.
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const $ = (id) => document.getElementById(id);
+const smooth = (u) => { const g = (x) => 1 / (1 + Math.exp(-10 * (x - 0.5))); return (g(u) - g(0)) / (g(1) - g(0)); };
+function mix(a, b, u) {
+  if (typeof b === 'number') return typeof a === 'number' ? a + (b - a) * u : b;
+  if (Array.isArray(b)) return b.map((v, i) => mix(a[i], v, u));
+  if (b && typeof b === 'object') return Object.fromEntries(Object.keys(b).map((k) => [k, mix(a[k], b[k], u)]));
+  return b;
+}
+function scene(draw, start) {
+  let now = start, frame = 0;
+  return (to, ms = 900) => {
+    cancelAnimationFrame(frame);
+    if (still.matches || !ms) { draw(now = to); return; }
+    const from = now, t0 = performance.now();
+    const tick = (t) => {
+      const u = Math.min(1, Math.max(0, (t - t0) / ms));
+      draw(now = u === 1 ? to : mix(from, to, smooth(u)));
+      if (u < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+  };
+}
+function tabs(list, onPick) {
+  const all = [...list.querySelectorAll('[role="tab"]')];
+  const pick = (tab, focus) => {
+    all.forEach((t) => { const on = t === tab; t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; $(t.getAttribute('aria-controls')).hidden = !on; });
+    if (focus) tab.focus();
+    onPick(all.indexOf(tab));
+  };
+  all.forEach((t, i) => {
+    t.addEventListener('click', () => pick(t));
+    t.addEventListener('keydown', (e) => {
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault(); pick(all[(to + all.length) % all.length], true);
+    });
+  });
+  pick(all[0]);
+}
+// Buttons that swap the example inside one figure. Text for one example is marked data-case, with the button's value.
+function examples(group, onPick) {
+  const buttons = [...group.querySelectorAll('button')], cases = group.closest('figure').querySelectorAll('[data-case]');
+  buttons.forEach((b) => b.addEventListener('click', () => {
+    buttons.forEach((o) => o.setAttribute('aria-pressed', o === b));
+    cases.forEach((c) => { c.hidden = c.dataset.case !== b.value; });
+    onPick(+b.value);
+  }));
+}
+
+const WORDS = [['be', 0.1501], ['begin', 0.0855], ['go', 0.0627], ['start', 0.0496], ['get', 0.0390], ['become', 0.0342], ['enter', 0.0313], ['take', 0.0220], ['end', 0.0192], ['graduate', 0.0180]];
+const svg = $('sampling-svg');
+const draw = ({ q, kept }) => {
+  svg.innerHTML = WORDS.map(([w], i) => {
+    const y = 6 + i * 41;
+    return `<text x="112" y="${y + 24}" text-anchor="end">${w}</text><rect x="126" y="${y}" width="${Math.max(2, 430 * q[i])}" height="32" class="${i < kept ? 'hit' : 'miss'}"/><text x="${136 + 430 * q[i]}" y="${y + 24}">${q[i] < 0.005 ? '&lt;1' : Math.round(100 * q[i])}%</text>`;
+  }).join('');
+};
+const state = () => {
+  const T = +$('temp').value, p = +$('topp').value, w = WORDS.map(([, v]) => v ** (1 / T)), s = w.reduce((a, b) => a + b), q = w.map((v) => v / s);
+  let sum = 0, kept = 0;
+  while (kept < q.length && sum < p - 1e-9) sum += q[kept++];
+  return { q, kept };
+};
+const go = scene((s) => draw({ q: s.q, kept: Math.round(s.kept) }), state());
+const update = (ms) => { $('temp-out').textContent = (+$('temp').value).toFixed(1); $('topp-out').textContent = (+$('topp').value).toFixed(2); go(state(), ms); };
+['temp', 'topp'].forEach((id) => $(id).addEventListener('input', () => update(250)));
+update(0);
+
+})();
+</script>
+</body>
+</html>

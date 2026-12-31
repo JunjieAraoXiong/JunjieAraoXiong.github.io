@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lecture 9: Optimizing Prompts and Weights</title>
+<meta name="description" content="CS 329Z notes. Lecture 9: Optimizing Prompts and Weights.">
+<script src="assets/page.js"></script>
+<link rel="stylesheet" href="assets/page.css">
+</head>
+<body>
+<header id="top">
+<p class="course"><a href="index.html">CS 329Z study notes</a><span><a href="https://web.stanford.edu/class/cs329z/slides/lecture09.pdf">Slides</a><a href="https://youtu.be/e_m99aR7_3Q">Video</a></span></p>
+<h1>Lecture 9: Optimizing Prompts and Weights<br>Learning from a Score</h1>
+</header>
+<nav id="contents" data-page="9" aria-label="Contents">
+<a class="top" href="#top">Lecture 9: Optimizing Prompts and Weights</a>
+<ol>
+<li><span class="no">1</span><a href="#1">The rule nobody wrote down</a></li>
+<li><span class="no">2</span><a href="#2">Changing the context, 1: find good examples</a></li>
+<li><span class="no">3</span><a href="#3">Changing the context, 2: learn from failures</a></li>
+<li><span class="no">4</span><a href="#4">Changing the weights: three teachers</a></li>
+<li><span class="no">5</span><a href="#5">How RL turns rewards into a push</a></li>
+<li><span class="no">6</span><a href="#6">Letting an agent do the optimizing</a></li>
+<li><span class="no">7</span><a href="#7">Working recipe: what to change</a></li>
+<li><span class="no">8</span><a href="#8">What the speaker recommends</a></li>
+<li><span class="no">9</span><a href="#9">Common mistakes</a></li>
+<li><span class="no">10</span><a href="#10">Takeaways</a></li>
+<li><span class="no">11</span><a href="#11">Papers for later</a></li>
+</ol>
+<details class="figures" open><summary>Figures</summary><ul><li><a href="#learned">1. A prompt that nobody wrote</a></li><li><a href="#front">2. Who stays?</a></li><li><a href="#group">3. One group of eight runs</a></li></ul></details>
+</nav>
+<main>
+<div class="remark note"><p><strong>Big Picture.</strong> You have an agent that works most of the time, and a way to score it. <mark>Optimization uses the score to change the agent, so that you do not have to guess what to change.</mark> There are two things to change: the text that the model reads, and the numbers inside the model. This lecture explains how each is done, and when to choose which.</p></div>
+
+<div class="remark note"><p><strong>Main notation.</strong></p>
+<div class="scroll"><table>
+<tr><td><i>x</i></td><td>the context: instructions and examples placed before the input</td></tr>
+<tr><td><i>θ</i></td><td>the weights: the numbers inside the model</td></tr>
+<tr><td><i>D</i></td><td>the data: inputs to try, often with correct answers</td></tr>
+<tr><td><i>μ</i></td><td>the metric: a score for one output</td></tr>
+<tr><td><i>R<sub>i</sub></i></td><td>the reward of run <i>i</i></td></tr>
+<tr><td><i>A<sub>i</sub></i></td><td>the advantage of run <i>i</i>: how much better it was than its group</td></tr>
+</table></div></div>
+
+<h2 id="1"><span class="no">1</span>The rule nobody wrote down</h2>
+<p><strong>The date reader.</strong> An agent reads emails and pulls out the date and time of an event. The prompt says, “Extract the date and time.” It is right about 70% of the time. <span class="src">[<a href="https://youtu.be/e_m99aR7_3Q?t=429">video 7:09</a>]</span></p>
+<p>Look at some failures. The answer is “Thursday at 3 pm”. The correct answer is “2026-10-08 15:00”. The model understood the email perfectly. It did not know that the calendar accepts only one format, because nobody said so.</p>
+<p>Better models will not fix this. The missing fact is about <em>your</em> calendar, not about the world. The correct answers in the test set contain it, though. That is the idea of the lecture. <mark>Examples and a metric can state requirements that you forgot to write down.</mark> <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture09.pdf#page=9">slides 9–10</a>]</span></p>
+<div class="definition"><p><span class="name">Definition 1 (Optimizing an AI system).</span> Given a system, data <i>D</i> and a metric <i>μ</i>, change the system so that the average of <i>μ</i> over <i>D</i> goes up. <strong>Context optimization</strong> changes <i>x</i> and leaves <i>θ</i> alone. <strong>Weight optimization</strong> changes <i>θ</i>.</p></div>
+<p>All three parts are needed: a system, data and a metric. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture09.pdf#page=8">slide 8</a>]</span> Without a metric you cannot tell better from worse. Without data there is nothing to compute it on.</p>
+<h3>Keep some data away from the search</h3>
+<p>Before we search for anything, there is one trap.</p>
+<div class="remark warning"><p><strong>Warning.</strong> Try 20 prompts that are <em>all</em> truly 70% right, each on the same number of examples, say 50. By luck, the best of them will score about 82% on average. You would pick it, and report 12 points of progress that do not exist.</p></div>
+<p>So split the data in three. The <strong>training</strong> part is for making new prompts. The <strong>validation</strong> part is for choosing between them. The <strong>test</strong> part is used once, at the end, for the number that you report.</p>
+
+<h2 id="2"><span class="no">2</span>Changing the context, 1: find good examples</h2>
+<p>A model often learns a format faster from three examples than from a paragraph. Examples help more when they show the reasoning. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture09.pdf#page=14">slides 14, 19</a>]</span> But our data has only emails and answers. Who writes the reasoning?</p>
+<div class="definition"><p><span class="name">Definition 2 (Bootstrapping examples).</span> Run the system on training inputs, keep the runs whose output scores well, and use those runs, reasoning included, as examples in the prompt.</p></div>
+<p>In words: <mark>let the model write the examples, and let the metric mark them.</mark> <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture09.pdf#page=20">slides 20–22, 27–33</a>]</span></p>
+<p><strong>Back to the date reader.</strong></p>
+<ol>
+<li>Run it on 40 training emails. Say that 28 come out right.</li>
+<li>Throw away the 12 wrong ones. Each of the 28 now has an input, some reasoning, and a right answer.</li>
+<li>Draw several sets of 4 from the 28. Put each set in the prompt and score it on the validation emails.</li>
+<li>Keep the best set.</li>
+</ol>
+<p>Why try several sets? Because which examples you show matters, and even their order does. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture09.pdf#page=15">slides 15–18</a>]</span> That is hard to predict and easy to measure.</p>
+
+<h2 id="3"><span class="no">3</span>Changing the context, 2: learn from failures</h2>
+<p>Bootstrapping uses the runs that worked. The runs that failed say more. Compare what each kind of feedback tells you about one bad run:</p>
+<ul>
+<li><strong>A score:</strong> 0.</li>
+<li><strong>A record:</strong> “The output was ‘Thursday at 3 pm’. The calendar expected YYYY-MM-DD HH:MM.”</li>
+</ul>
+<p>The score says that something is wrong. The record says what.</p>
+<div class="definition"><p><span class="name">Definition 3 (Reflective optimization).</span> Show a model the current prompt with records of its runs, ask what went wrong, and ask for a better prompt. Test the new prompt, keep it if it is better, and repeat.</p></div>
+<p><strong>Back to the date reader.</strong> Three rounds might look like this:</p>
+<div class="scroll"><table>
+<tr><th>Round</th><th>What the failures show</th><th>Added to the prompt</th><th>Score</th></tr>
+<tr><td>0</td><td></td><td>“Extract the date and time.”</td><td>70%</td></tr>
+<tr><td>1</td><td>Wrong format</td><td>“Write YYYY-MM-DD HH:MM.”</td><td>84%</td></tr>
+<tr><td>2</td><td>“Next Friday” is a week early</td><td>“Count from the date the email was sent.”</td><td>90%</td></tr>
+<tr><td>3</td><td>Invents a time when there is none</td><td>“If no time is given, write NONE.”</td><td>94%</td></tr>
+</table></div>
+<p>The final prompt reads as if a careful colleague had written it. The methods in the lecture differ mainly in what they show the model, and in how they choose what to try next. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture09.pdf#page=24">slides 24–26, 45–65</a>]</span></p>
+<div class="scroll"><table>
+<tr><th>Method</th><th>What it shows</th><th>How it searches</th></tr>
+<tr><td>OPRO</td><td>Past prompts and their scores</td><td>Asks for a new one each time</td></tr>
+<tr><td>MIPROv2</td><td>A summary of the program and the data, and good runs</td><td>Tries pairs of instruction and example set, more often those that did well</td></tr>
+<tr><td>GEPA</td><td>Full records of runs</td><td>Edits or merges prompts from a pool</td></tr>
+</table></div>
+
+<figure class="pic" id="learned"><figcaption><strong>Figure 1 (A prompt that nobody wrote).</strong> GEPA produced this one for contest mathematics. The red headings are lessons that it drew from failures. It reads like a colleague’s notes, and like such notes it is long and tied to one kind of task.</figcaption>
+<a class="open" href="assets/img/gepa-prompt.webp"><img src="assets/img/gepa-prompt.webp" width="1587" height="1700" loading="lazy" alt="A page of instructions for solving contest maths problems, written by the optimizer. It has rules for the format, five groups of strategies such as converting between number bases, and a final reminder to give only the answer."></a>
+<p class="credit">Picture: <a href="https://github.com/gepa-ai/gepa">GEPA</a>, MIT licence. <a href="assets/img/gepa-prompt.webp">Full size</a></p>
+</figure>
+
+<h3>Which prompts stay in the pool?</h3>
+<p>A search needs something to build on. The simple rule is to keep the prompt with the best average. That can throw away something valuable.</p>
+<div class="definition"><p><span class="name">Definition 4 (Pareto frontier).</span> Prompt P <strong>beats</strong> prompt Q if P is at least as good on every task and better on at least one. The <strong>frontier</strong> is the set of prompts that no other prompt beats.</p></div>
+<p><strong>Three prompts, four tasks.</strong> A solves tasks 1, 2 and 3. B solves 1 and 2. C solves only task 4.</p>
+<ul>
+<li><strong>By best average,</strong> only A stays. What C knows about task 4 is lost.</li>
+<li><strong>By the frontier,</strong> A and C stay. B goes, because A solves everything that B does and more.</li>
+</ul>
+<figure class="live" id="front"><figcaption><strong>Figure 2 (Who stays?).</strong> Tick the tasks that each prompt solves. The last column says whether the prompt is on the frontier, and so stays in the pool.</figcaption>
+<div class="sheet"><table id="front-table">
+<tr><th>Prompt</th><th>1</th><th>2</th><th>3</th><th>4</th><th>Average</th><th>Stays?</th></tr>
+<tr data-row="A"><td>A</td><td><input type="checkbox" aria-label="Prompt A solves task 1" checked></td><td><input type="checkbox" aria-label="Prompt A solves task 2" checked></td><td><input type="checkbox" aria-label="Prompt A solves task 3" checked></td><td><input type="checkbox" aria-label="Prompt A solves task 4"></td><td class="avg">75%</td><td class="on">yes</td></tr>
+<tr data-row="B"><td>B</td><td><input type="checkbox" aria-label="Prompt B solves task 1" checked></td><td><input type="checkbox" aria-label="Prompt B solves task 2" checked></td><td><input type="checkbox" aria-label="Prompt B solves task 3"></td><td><input type="checkbox" aria-label="Prompt B solves task 4"></td><td class="avg">50%</td><td class="on">no</td></tr>
+<tr data-row="C"><td>C</td><td><input type="checkbox" aria-label="Prompt C solves task 1"></td><td><input type="checkbox" aria-label="Prompt C solves task 2"></td><td><input type="checkbox" aria-label="Prompt C solves task 3"></td><td><input type="checkbox" aria-label="Prompt C solves task 4" checked></td><td class="avg">25%</td><td class="on">yes</td></tr>
+</table></div>
+<p id="front-say" role="status" style="min-height:3.2em;margin:.6rem 0 0">B is out, because another prompt solves everything it does and more.</p>
+<p class="general"><strong>In general.</strong> A prompt leaves the pool only if another one is at least as good on every task and better on some. A low average is no reason to drop it.</p>
+</figure>
+<p>GEPA picks from the frontier, more often the prompts that lead on more tasks. Then it edits one, or merges two. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture09.pdf#page=65">slide 65</a>]</span> Merging A and C may give a prompt that solves all four.</p>
+<div class="remark checkpoint"><p><strong>Checkpoint.</strong> Let C solve task 2 as well as task 4. Does anything change? No. A still does not solve task 4, so it does not beat C.</p></div>
+
+<h2 id="4"><span class="no">4</span>Changing the weights: three teachers</h2>
+<p>Sometimes a better prompt is not enough. A small model may not follow it, or the prompt has grown so long that every call is expensive. Then change <i>θ</i>. The methods differ in two ways: whose runs are used, and how much feedback each run gets. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture09.pdf#page=74">slides 74–104</a>]</span></p>
+<div class="definition"><p><span class="name">Definition 5 (SFT, RL, on-policy distillation).</span></p>
+<ul>
+<li><strong>Supervised fine-tuning (SFT):</strong> a stronger teacher does the task, and the student learns to write the same tokens.</li>
+<li><strong>Reinforcement learning (RL):</strong> the student does the task, and gets one reward for the whole run.</li>
+<li><strong>On-policy distillation:</strong> the student does the task, and the teacher rates every token.</li>
+</ul></div>
+<div class="scroll"><table>
+<tr><th></th><th>Whose runs</th><th>Feedback</th><th>You need</th></tr>
+<tr><td>SFT</td><td>Teacher’s</td><td>Every token</td><td>Good runs to copy</td></tr>
+<tr><td>RL</td><td>Student’s</td><td>One number</td><td>A reward that can be checked</td></tr>
+<tr><td>Distillation</td><td>Student’s</td><td>Every token</td><td>A teacher whose probabilities you can see</td></tr>
+</table></div>
+<div class="remark intuition"><p><strong>Intuition.</strong> The lecture compares it with learning chess. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture09.pdf#page=97">slides 97–98</a>]</span> SFT is watching grandmasters, in positions that you will never reach. RL is playing, and hearing only “you lost”. On-policy distillation is playing your own game with a coach who comments on every move.</p></div>
+<h3>What the feedback looks like</h3>
+<p>For SFT, the loss on a token is −ln of the chance that the student gave it. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture09.pdf#page=72">slide 72</a>]</span> If the teacher wrote “2026” and the student gave it a chance of 0.5, the loss is −ln 0.5 ≈ 0.69. At a chance of 0.01 it is 4.6, a much harder push.</p>
+<p>For on-policy distillation, take a token that the <em>student</em> wrote, and compare the two models. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture09.pdf#page=100">slide 100</a>]</span></p>
+<p class="eq">loss = ln(student’s chance) − ln(teacher’s chance)</p>
+<ul>
+<li>The student wrote “Thursday” with chance 0.5. The teacher would give it 0.01. The loss is ln(0.5/0.01) ≈ 3.9. Write this less.</li>
+<li>The student wrote “15:00” with chance 0.5. The teacher would give it 0.9. The loss is ln(0.5/0.9) ≈ −0.6. Write this more.</li>
+</ul>
+<p>So the feedback points at the exact word that went wrong. RL would have said only that the whole answer was worth 0.</p>
+
+<h2 id="5"><span class="no">5</span>How RL turns rewards into a push</h2>
+<p>If a run gets a reward of 1, is that good? It depends. On a task that always works, 1 is nothing special. On a task that nearly always fails, it is a discovery. So a reward needs something to be compared with.</p>
+<p>PPO, an older method, trains a second model to predict the reward. That is expensive. GRPO does something simpler. It runs the same task several times and compares the runs with each other. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture09.pdf#page=83">slides 83–93</a>]</span></p>
+<div class="definition"><p><span class="name">Definition 6 (Advantage in GRPO).</span> For a group of runs of the same task, with mean reward <i>R̄</i> and standard deviation <i>σ</i>, the advantage of run <i>i</i> is</p>
+<p class="eq"><i>A<sub>i</sub></i> = (<i>R<sub>i</sub></i> − <i>R̄</i>) / <i>σ</i></p></div>
+<p>In words: how many standard deviations better than its group was this run? It is a z-score. Positive makes the run more likely, and negative makes it less likely. The full method also limits how far one update can go, and keeps the model close to where it started. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture09.pdf#page=93">slide 93</a>]</span></p>
+<div class="result"><p><strong>Result 1 (Pass or fail rewards).</strong> If rewards are 1 or 0, and a share <i>p</i> of the group passes, with 0 &lt; <i>p</i> &lt; 1, then</p>
+<p class="eq">a pass has <i>A</i> = √((1 − <i>p</i>)/<i>p</i>), &nbsp; a fail has <i>A</i> = −√(<i>p</i>/(1 − <i>p</i>))</p></div>
+<p><strong>Why.</strong> The mean of zeros and ones is <i>p</i>, and the standard deviation is √(<i>p</i>(1 − <i>p</i>)). For a pass, (1 − <i>p</i>)/√(<i>p</i>(1 − <i>p</i>)) = √((1 − <i>p</i>)/<i>p</i>). For a fail, put 0 in place of 1.</p>
+<p><strong>Plug in.</strong> The date reader tries one hard email 8 times.</p>
+<ul>
+<li>2 pass, so <i>p</i> = 0.25. A pass has √3 ≈ 1.73, and a fail has −√(1/3) ≈ −0.58.</li>
+<li>7 pass, so <i>p</i> = 0.875. A pass has √(1/7) ≈ 0.38, and the single fail has −√7 ≈ −2.65.</li>
+</ul>
+<p>Whatever is rare in the group gets the hard push.</p>
+<figure class="live" id="group"><figcaption><strong>Figure 3 (One group of eight runs).</strong> The same task is tried eight times. A pass earns 1 and a fail earns 0. Set how many pass. The bars show how hard each run is pushed up or down.</figcaption>
+<div class="slide js-only"><label for="passes">Runs that pass: <output id="passes-out">2</output> of 8</label><input type="range" id="passes" min="0" max="8" value="2"></div>
+<svg id="group-svg" class="plain" viewBox="0 0 540 345" role="img" aria-label="Advantage of each of eight runs"></svg>
+<p class="general"><strong>In general.</strong> The rarer the pass, the harder it is pushed up. If all runs pass or all fail, every advantage is 0 and the group teaches nothing.</p>
+</figure>
+<h3>Why the tasks must be neither too easy nor too hard</h3>
+<p>If all 8 runs get the same reward, every advantage is 0, and the work was wasted. How often does that happen?</p>
+<div class="result"><p><strong>Result 2 (Wasted groups).</strong> If each run passes with chance <i>p</i>, independently, a group of <i>G</i> runs teaches nothing with chance</p>
+<p class="eq"><i>p<sup>G</sup></i> + (1 − <i>p</i>)<sup><i>G</i></sup></p></div>
+<p><strong>Why.</strong> Either all pass or all fail. These cannot both happen, so add the two chances.</p>
+<p><strong>Plug in.</strong> With <i>G</i> = 8 and <i>p</i> = 0.5, it is 2 × 0.5<sup>8</sup> ≈ 0.8%. With <i>p</i> = 0.02 it is 0.98<sup>8</sup> ≈ 85%. <mark>RL learns from differences between runs of the same task, so it needs tasks that the model sometimes solves.</mark></p>
+<div class="remark warning"><p><strong>Warning.</strong> RL pushes towards whatever the reward says. If the check can be fooled, the model will learn to fool it. That is why <a href="10.html">Lecture 10</a> comes before this one in our order.</p></div>
+
+<h2 id="6"><span class="no">6</span>Letting an agent do the optimizing</h2>
+<p>The loop is always the same: propose a change, test it, keep it if it helps. An agent can run that loop itself. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture09.pdf#page=107">slides 107–116</a>]</span> It reads the code, has an idea, makes the change, runs the experiment, and undoes it if the number did not improve. It writes down every try, so that it does not repeat one.</p>
+<p>It can change anything that runs as software, including its own code. One lesson from the lecture matches the frontier above: do not build only on the latest version. Going back to an older one was important. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture09.pdf#page=109">slide 109</a>]</span></p>
+<p>The agent will raise whatever number you give it. So the metric becomes the part that you have to guard.</p>
+
+<h2 id="7"><span class="no">7</span>Working recipe: what to change</h2>
+<ol>
+<li><strong>Check the three parts.</strong> System, data, metric. Read 20 scored outputs. Do you agree with the metric?</li>
+<li><strong>Split the data</strong> into training, validation and test.</li>
+<li><strong>Read the failures</strong> and fix the obvious ones by hand.</li>
+<li><strong>Optimize the context.</strong> It is faster, cheaper and easier to undo.</li>
+<li><strong>Go to the weights only for a reason</strong> from the table below.</li>
+<li><strong>Report the test score once,</strong> with its margin from <a href="13.html">Lecture 13</a>.</li>
+</ol>
+<div class="scroll"><table>
+<tr><th>Situation</th><th>Change</th><th>Why</th></tr>
+<tr><td>The model is only available through an API</td><td>Context</td><td>You may not be able to train it</td></tr>
+<tr><td>Each run is slow or costly</td><td>Context</td><td>It learns from fewer runs</td></tr>
+<tr><td>Things change every week</td><td>Context</td><td>It is quick to redo</td></tr>
+<tr><td>A small model ignores better prompts</td><td>Weights</td><td>It cannot follow them well enough</td></tr>
+<tr><td>A strong model works but costs too much</td><td>Weights</td><td>It can teach a cheaper one</td></tr>
+<tr><td>The prompt keeps growing</td><td>Weights</td><td>Training moves the lessons out of the prompt</td></tr>
+</table></div>
+<p>You can also do both, one after the other. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture09.pdf#page=118">slides 118–122</a>]</span></p>
+<div class="result"><p><strong>Worked example.</strong> The date reader now handles 2 million emails a month, on a large model that costs $0.004 per email.</p>
+<ul>
+<li><strong>Three parts.</strong> The metric is an exact match with the correct date. Reading 20 outputs shows that it marks “2026-10-08 15:00:00” as wrong. Fix the metric first.</li>
+<li><strong>Context.</strong> Reflection takes the large model from 70% to 94%. The cost is 2,000,000 × $0.004 = $8,000 a month.</li>
+<li><strong>A small model</strong> costs $0.0004 per email, or $800 a month. With the same prompt it reaches 79%. Two more rounds of reflection do not help.</li>
+<li><strong>A reason for weights:</strong> a strong model works but costs too much. Use it as the teacher. Run it on 5,000 training emails, keep the correct runs, and fine-tune the small model on them.</li>
+<li><strong>Result.</strong> The small model reaches 93% on 1,000 test emails, with a margin of 1.96 × √(0.93 × 0.07/1000) ≈ 1.6 points.</li>
+</ul>
+<p>So the date reader gets nearly the same quality for a tenth of the price. The context came first, and it also made the teacher good enough to copy.</p></div>
+
+<h2 id="8"><span class="no">8</span>What the speaker recommends</h2>
+<p>These are Michael Ryan’s opinions. Prompt optimization is also Ryan’s own research, so expect some fondness for it.</p>
+<ul class="advice">
+<li><strong>Think of it as the last mile.</strong> Models get better at everything in general. You still have to fit one to your exact job. Fiddling with single words matters less than it used to. <span class="src">[<a href="https://youtu.be/e_m99aR7_3Q?t=365">video 6:05</a>]</span></li>
+<li><strong>Guard the metric.</strong> When an agent does the optimizing, the metric and the evaluation are the part you most need to control. <span class="src">[<a href="https://youtu.be/e_m99aR7_3Q?t=4727">video 78:47</a>]</span></li>
+<li><strong>Prefer the simpler training.</strong> People usually copy good examples first and use RL after that. <span class="src">[<a href="https://youtu.be/e_m99aR7_3Q?t=4052">video 67:32</a>]</span> If copying already does better, stop there. <span class="src">[<a href="https://youtu.be/e_m99aR7_3Q?t=4168">video 69:28</a>]</span></li>
+<li><strong>Choose context when you have no access to the weights,</strong> when things change often, or when each run is expensive. <span class="src">[<a href="https://youtu.be/e_m99aR7_3Q?t=4775">video 79:35</a>]</span></li>
+</ul>
+
+<h2 id="9"><span class="no">9</span>Common mistakes</h2>
+<ul>
+<li><strong>Optimizing before the metric is right.</strong> The search finds whatever scores well. <em>Instead:</em> read scored outputs first.</li>
+<li><strong>Choosing and reporting on the same data.</strong> <em>Instead:</em> keep a test set that the search never sees.</li>
+<li><strong>Keeping only the best average.</strong> <em>Instead:</em> keep the frontier.</li>
+<li><strong>Using RL on tasks the model never solves.</strong> <em>Instead:</em> start with easier ones, or let a teacher show the way.</li>
+</ul>
+
+<h2 id="10"><span class="no">10</span>Takeaways</h2>
+<ul>
+<li>You need a <strong>system, data and a metric</strong>, and the metric comes first.</li>
+<li><strong>Context:</strong> bootstrap good examples, and reflect on failures. Keep the <strong>frontier</strong>, not only the best average.</li>
+<li><strong>Weights:</strong> copy a teacher (SFT), learn from a reward (RL), or be coached token by token (on-policy distillation).</li>
+<li>In GRPO, a run is compared with <strong>its own group</strong>. If all are equal, nothing is learned.</li>
+<li>Start with the context. Change the weights for a <strong>reason</strong>.</li>
+</ul>
+
+<h2 id="11"><span class="no">11</span>Papers for later</h2>
+<p>These are the readings behind this lecture. What each one shows, and why it matters here, will be added later.</p>
+<ul>
+<li><a href="https://arxiv.org/abs/2507.19457">GEPA</a></li>
+<li><a href="https://arxiv.org/abs/2406.11695">Optimizing Instructions and Demonstrations</a></li>
+<li><a href="https://arxiv.org/abs/2402.03300">DeepSeekMath</a></li>
+</ul>
+<p class="sources"><strong>Sources.</strong> The methods, the chess comparison and the table of situations are from the lecture, and so is the idea of the date reader. Its numbers, the three prompts, Results 1 and 2, and the worked example are my additions.</p>
+</main>
+<div class="turn"><a href="8.html">Lecture 8: Multi-Agent Systems</a><a href="10.html">Lecture 10: Terminal-Bench and Harbor</a></div>
+<script>
+(() => {
+// Shared by every interactive figure. A scene is a pure function of its state; only the state is tweened,
+// so a new target can interrupt a move halfway.
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const $ = (id) => document.getElementById(id);
+const smooth = (u) => { const g = (x) => 1 / (1 + Math.exp(-10 * (x - 0.5))); return (g(u) - g(0)) / (g(1) - g(0)); };
+function mix(a, b, u) {
+  if (typeof b === 'number') return typeof a === 'number' ? a + (b - a) * u : b;
+  if (Array.isArray(b)) return b.map((v, i) => mix(a[i], v, u));
+  if (b && typeof b === 'object') return Object.fromEntries(Object.keys(b).map((k) => [k, mix(a[k], b[k], u)]));
+  return b;
+}
+function scene(draw, start) {
+  let now = start, frame = 0;
+  return (to, ms = 900) => {
+    cancelAnimationFrame(frame);
+    if (still.matches || !ms) { draw(now = to); return; }
+    const from = now, t0 = performance.now();
+    const tick = (t) => {
+      const u = Math.min(1, Math.max(0, (t - t0) / ms));
+      draw(now = u === 1 ? to : mix(from, to, smooth(u)));
+      if (u < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+  };
+}
+function tabs(list, onPick) {
+  const all = [...list.querySelectorAll('[role="tab"]')];
+  const pick = (tab, focus) => {
+    all.forEach((t) => { const on = t === tab; t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; $(t.getAttribute('aria-controls')).hidden = !on; });
+    if (focus) tab.focus();
+    onPick(all.indexOf(tab));
+  };
+  all.forEach((t, i) => {
+    t.addEventListener('click', () => pick(t));
+    t.addEventListener('keydown', (e) => {
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault(); pick(all[(to + all.length) % all.length], true);
+    });
+  });
+  pick(all[0]);
+}
+// Buttons that swap the example inside one figure. Text for one example is marked data-case, with the button's value.
+function examples(group, onPick) {
+  const buttons = [...group.querySelectorAll('button')], cases = group.closest('figure').querySelectorAll('[data-case]');
+  buttons.forEach((b) => b.addEventListener('click', () => {
+    buttons.forEach((o) => o.setAttribute('aria-pressed', o === b));
+    cases.forEach((c) => { c.hidden = c.dataset.case !== b.value; });
+    onPick(+b.value);
+  }));
+}
+
+const N = 8, svg = $('group-svg'), MID = 200, UNIT = 42;
+const draw = ({ c, adv }) => {
+  const pass = Math.round(c);
+  svg.innerHTML = '<text x="0" y="34" class="small">Run</text>' + adv.map((a, i) => {
+    const x = 88 + i * 60, h = Math.abs(a) * UNIT, up = a >= 0;
+    return `<circle cx="${x}" cy="27" r="19" class="${i < pass ? 'hit' : 'miss'}"/>`
+      + `<rect x="${x - 21}" y="${up ? MID - h : MID}" width="42" height="${h}" class="${i < pass ? 'g1' : 'g2'}"/>`
+      + `<text x="${x}" y="${up ? MID - h - 8 : MID + h + 22}" text-anchor="middle" class="small">${Math.abs(a) < 0.005 ? '0' : (up ? '+' : '−') + Math.abs(a).toFixed(2)}</text>`;
+  }).join('') + `<line x1="62" x2="535" y1="${MID}" y2="${MID}" class="axis"/><text x="0" y="${MID - 14}" class="small">up</text><text x="0" y="${MID + 30}" class="small">down</text>`;
+};
+const state = () => {
+  const c = +$('passes').value, p = c / N, sd = Math.sqrt(p * (1 - p));
+  return { c, adv: Array.from({ length: N }, (_, i) => sd ? ((i < c ? 1 : 0) - p) / sd : 0) };
+};
+const go = scene(draw, state());
+const update = (ms) => { $('passes-out').textContent = $('passes').value; go(state(), ms); };
+$('passes').addEventListener('input', () => update(250));
+update(0);
+
+// Figure 1: which prompts are on the frontier.
+const rows = [...document.querySelectorAll('#front-table [data-row]')];
+const updateFront = () => {
+  const got = rows.map((r) => [...r.querySelectorAll('input')].map((b) => b.checked));
+  const beats = (p, q) => p.every((v, i) => v >= q[i]) && p.some((v, i) => v > q[i]);
+  const stay = got.map((q) => !got.some((p) => beats(p, q))), name = rows.map((r) => r.dataset.row);
+  rows.forEach((r, i) => {
+    r.querySelector('.avg').textContent = `${got[i].filter(Boolean).length * 25}%`;
+    r.querySelector('.on').innerHTML = stay[i] ? '<strong class="key-a">yes</strong>' : 'no';
+  });
+  const out = name.filter((_, i) => !stay[i]), solved = got[0].map((_, t) => got.some((g) => g[t])).filter(Boolean).length;
+  $('front-say').textContent = (out.length ? `${out.join(' and ')} ${out.length > 1 ? 'are' : 'is'} out, because another prompt solves everything ${out.length > 1 ? 'they do' : 'it does'} and more. ` : 'No prompt beats another, so all three stay. ')
+    + `Together, the pool solves ${solved} of 4 tasks.`;
+};
+rows.forEach((r) => r.addEventListener('change', updateFront));
+updateFront();
+
+})();
+</script>
+</body>
+</html>

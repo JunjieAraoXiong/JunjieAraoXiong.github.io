@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lecture 15: LLM as Judge</title>
+<meta name="description" content="CS 329Z notes. Lecture 15: LLM as Judge.">
+<script src="assets/page.js"></script>
+<link rel="stylesheet" href="assets/page.css">
+</head>
+<body>
+<header id="top">
+<p class="course"><a href="index.html">CS 329Z study notes</a><span><a href="https://web.stanford.edu/class/cs329z/slides/lecture15.pdf">Slides</a><a href="https://youtu.be/J61-q-mk9y0">Video</a></span></p>
+<h1>Lecture 15: LLM as Judge<br>Graders, Biases, and Repeated Trials</h1>
+</header>
+<nav id="contents" data-page="15" aria-label="Contents">
+<a class="top" href="#top">Lecture 15: LLM as Judge</a>
+<ol>
+<li><span class="no">1</span><a href="#1">What a test cannot see</a></li>
+<li><span class="no">2</span><a href="#2">Three kinds of grader</a></li>
+<li><span class="no">3</span><a href="#3">What to ask a judge</a></li>
+<li><span class="no">4</span><a href="#4">Testing the judge</a></li>
+<li><span class="no">5</span><a href="#5">What a weak judge does to your score</a></li>
+<li><span class="no">6</span><a href="#6">Bias: mistakes that lean one way</a></li>
+<li><span class="no">7</span><a href="#7">When the same agent passes and fails</a></li>
+<li><span class="no">8</span><a href="#8">Working recipe: building a grader</a></li>
+<li><span class="no">9</span><a href="#9">What the speaker recommends</a></li>
+<li><span class="no">10</span><a href="#10">Common mistakes</a></li>
+<li><span class="no">11</span><a href="#11">Takeaways</a></li>
+<li><span class="no">12</span><a href="#12">Papers for later</a></li>
+</ol>
+<details class="figures" open><summary>Figures</summary><ul><li><a href="#judge">1. Test a judge</a></li><li><a href="#trials">2. One average, two stories</a></li><li><a href="#passk">3. The gap, measured</a></li></ul></details>
+</nav>
+<main>
+<div class="remark note"><p><strong>Big Picture.</strong> An agent finishes, and something has to decide whether the work was good. That something is the grader, and it makes mistakes too. <mark>Every score measures the agent and the grader together.</mark> This lecture chooses a grader, tests it like any other tool, and then handles agents that pass one run and fail the next.</p></div>
+
+<div class="remark note"><p><strong>Main notation.</strong></p>
+<div class="scroll"><table>
+<tr><td><i>p</i></td><td>the true share of good work</td></tr>
+<tr><td><i>g</i></td><td>the share of good work that the judge passes</td></tr>
+<tr><td><i>b</i></td><td>the share of bad work that the judge catches</td></tr>
+<tr><td><i>a</i>, <i>e</i></td><td>agreement with people, and the agreement expected by chance</td></tr>
+<tr><td>κ</td><td>kappa: agreement beyond chance</td></tr>
+<tr><td><i>n</i>, <i>c</i>, <i>k</i></td><td>trials run, trials passed, attempts allowed</td></tr>
+</table></div></div>
+
+<h2 id="1"><span class="no">1</span>What a test cannot see</h2>
+<p><strong>The shop’s replies.</strong> We stay with the shop agent from Lectures <a href="1.html">1</a> and <a href="13.html">13</a>. A program can check that the right order was refunded. Now the team also wants to know whether the <em>reply</em> was good. Here are two replies to a customer whose order is too old for a refund.</p>
+<ul>
+<li><strong>Reply 1.</strong> “Request denied. See policy.”</li>
+<li><strong>Reply 2.</strong> “I’m sorry, I can’t refund this one. It arrived 45 days ago, and our limit is 30. I can offer a repair, if you like.”</li>
+</ul>
+<p>The database looks the same after both. Any person can see which is better, but there is no line of code that says so. A thousand other good replies exist, and none of them match Reply 2 word for word.</p>
+<p>Code misses four things: other valid answers, quality beyond correctness, how the agent got there, and partial credit. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture15.pdf#page=6">slides 6–7, 16</a>]</span></p>
+
+<h2 id="2"><span class="no">2</span>Three kinds of grader</h2>
+<div class="definition"><p><span class="name">Definition 1 (Grader).</span> The part of an evaluation that scores the agent’s work. It may look at the final state, at the record of steps, or at both.</p></div>
+<div class="scroll"><table>
+<tr><th>Grader</th><th>Good at</th><th>Weak at</th></tr>
+<tr><td>Code</td><td>Cheap, fast, the same answer every time</td><td>Sees only what was written down</td></tr>
+<tr><td>Human</td><td>Closest to what people want</td><td>Slow and costly, and people disagree</td></tr>
+<tr><td>LLM judge</td><td>Handles open-ended work, and scales</td><td>Can change its mind, has biases, needs checking</td></tr>
+</table></div>
+<p>The lecture’s rule: <mark>code where possible, an LLM where necessary, and people to check the LLM.</mark> <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture15.pdf#page=13">slides 13–23</a>]</span></p>
+<p><strong>Back to the shop.</strong> One conversation needs several graders.</p>
+<div class="scroll"><table>
+<tr><th>Question</th><th>Grader</th></tr>
+<tr><td>Is the right order refunded, and nothing else?</td><td>Code, on the database</td></tr>
+<tr><td>Was the order looked up before the refund?</td><td>Code, on the record of steps</td></tr>
+<tr><td>Does the reply give the true reason?</td><td>LLM judge</td></tr>
+<tr><td>Is the judge right about that?</td><td>A person, on a sample</td></tr>
+</table></div>
+<p>To combine them, you can require all to pass, or add weighted scores. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture15.pdf#page=23">slide 23</a>]</span> For the shop, a kind reply should not make up for a wrong refund. So all must pass.</p>
+
+<h2 id="3"><span class="no">3</span>What to ask a judge</h2>
+<div class="definition"><p><span class="name">Definition 2 (LLM judge).</span> A language model that is given some work and an instruction, and returns a verdict on the work.</p></div>
+<p>The instruction decides how much judgment you are asking for. From least to most: <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture15.pdf#page=20">slides 20–21, 52</a>]</span></p>
+<ol>
+<li><strong>Does it match?</strong> The judge sees the correct answer and compares.</li>
+<li><strong>Is this statement true of it?</strong> “The reply says that the order is older than 30 days.”</li>
+<li><strong>Which of these two is better?</strong> This is <em>pairwise</em> judging. No scale is needed, but you learn only an order.</li>
+<li><strong>How good is it, from 1 to 10?</strong> This is <em>pointwise</em> scoring. It needs a <em>rubric</em> that says what each score means.</li>
+</ol>
+<p>Ask for as little judgment as the question allows. Compare two instructions for the shop:</p>
+<pre><code>Vague:   Rate this reply from 1 to 10 for quality.
+
+Clear:   Answer yes or no to each.
+         1. Does the reply say clearly whether money is returned?
+         2. Is the reason it gives the true one? (Order age: 45 days.)
+         3. Does it offer a next step?
+         Quote the words that support each answer.</code></pre>
+<p>With the vague one, nobody knows what a 7 means, and the judge does not either. The clear one can be checked by a person line by line. The quotes make it easy to see where the judge went wrong.</p>
+<div class="remark warning"><p><strong>Warning.</strong> The first kind of judge needs a correct answer to compare with. In a test you may have one. In daily use you do not. So a good result from a judge that saw the answer says little about how it does live.</p></div>
+<p>A judge can also be an agent. If the work is a folder of files, reading a summary is not enough. A judge with tools can open the files and run them. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture15.pdf#page=64">slides 64–66</a>]</span></p>
+
+<h2 id="4"><span class="no">4</span>Testing the judge</h2>
+<p>A judge is a classifier: it sorts work into pass and fail. So test it as one. Take a sample, let people label it, and compare.</p>
+<p><strong>The numbers.</strong> People label 100 of the shop’s replies: 80 good and 20 bad. The judge passes 76 of the good ones, and it also passes 10 of the bad ones.</p>
+<div class="scroll"><table>
+<tr><th></th><th>Judge: pass</th><th>Judge: fail</th><th>Total</th></tr>
+<tr><td>People: good</td><td>76</td><td>4</td><td>80</td></tr>
+<tr><td>People: bad</td><td>10</td><td>10</td><td>20</td></tr>
+<tr><td>Total</td><td>86</td><td>14</td><td>100</td></tr>
+</table></div>
+<p>The judge agrees with people on 76 + 10 = 86 replies. That sounds good. But a lazy judge that passes <em>everything</em> would agree on 80. We need a number that gives no credit for that.</p>
+<div class="definition"><p><span class="name">Definition 3 (Cohen’s kappa).</span> If two raters agree on a share <i>a</i> of the cases, and would agree on a share <i>e</i> by chance, then</p>
+<p class="eq">κ = (<i>a</i> − <i>e</i>) / (1 − <i>e</i>)</p></div>
+<p>In words: of the agreement that chance leaves open, how much did the judge get? A κ of 1 is perfect, and 0 is no better than chance.</p>
+<p><strong>Plug in.</strong> Chance agreement means: keep how often each rater says “pass”, but shuffle which replies get it. The judge passes 86% and people pass 80%. Both pass with chance 0.86 × 0.80, and both fail with chance 0.14 × 0.20.</p>
+<p class="eq"><i>e</i> = 0.86 × 0.80 + 0.14 × 0.20 = 0.716</p>
+<p class="eq">κ = (0.86 − 0.716) / (1 − 0.716) ≈ 0.51</p>
+<p>So 86% agreement is about half of the way from chance to perfect. The lazy judge has <i>a</i> = <i>e</i> = 0.80, and κ = 0.</p>
+<p>Now look at each kind of mistake separately. The judge passes <i>g</i> = 76/80 = 95% of the good replies. It catches <i>b</i> = 10/20 = 50% of the bad ones. <mark>If the judge is there to stop bad replies, the 50% matters more than the 86%.</mark></p>
+
+<h2 id="5"><span class="no">5</span>What a weak judge does to your score</h2>
+<p>Suppose nobody checked the judge. What does the team see?</p>
+<div class="result"><p><strong>Result 1 (Reported score).</strong> If a share <i>p</i> of the work is good, the judge passes a share <i>g</i> of the good work, and it catches a share <i>b</i> of the bad work, then the reported pass rate is</p>
+<p class="eq">reported = <i>p</i><i>g</i> + (1 − <i>p</i>)(1 − <i>b</i>)</p>
+<p>If <i>p</i> rises by some amount, the report rises by only (<i>g</i> + <i>b</i> − 1) times that amount.</p></div>
+<p><strong>Why.</strong> Passes come from two places: good work that is passed, and bad work that is missed. For the second part, collect the terms with <i>p</i>: <i>p</i>(<i>g</i> − (1 − <i>b</i>)) = <i>p</i>(<i>g</i> + <i>b</i> − 1).</p>
+<p><strong>Plug in.</strong></p>
+<ul>
+<li>Today <i>p</i> = 0.80: reported = 0.80 × 0.95 + 0.20 × 0.50 = 0.86. The score is 6 points too high.</li>
+<li>The team improves the agent to <i>p</i> = 0.90: reported = 0.90 × 0.95 + 0.10 × 0.50 = 0.905.</li>
+</ul>
+<p>The agent got 10 points better, and the report shows 4.5. <mark>A weak judge hides progress as well as problems.</mark></p>
+<figure class="live" id="judge"><figcaption><strong>Figure 1 (Test a judge).</strong> People labelled 80 replies good and 20 bad. Set what the judge does with each group. Compare the agreement with the other two numbers.</figcaption>
+<div class="slide js-only"><label for="jg">Good ones passed: <output id="jg-out">76</output></label><input type="range" id="jg" min="0" max="80" value="76"></div>
+<div class="slide js-only"><label for="jb">Bad ones caught: <output id="jb-out">10</output></label><input type="range" id="jb" min="0" max="20" value="10"></div>
+<svg id="judge-svg" class="plain" viewBox="0 0 640 300" role="img" aria-label="Good and bad replies split by the judge’s verdict, with agreement, kappa and the reported pass rate"></svg>
+<p id="judge-say" class="js-only" role="status" style="min-height:3.2em;margin:.6rem 0 0"></p>
+<p class="general"><strong>In general.</strong> When most work is good, passing everything already gives high agreement. Look at the catch rate on bad work, and at κ.</p>
+</figure>
+<div class="remark checkpoint"><p><strong>Checkpoint.</strong> Set the sliders to 80 and 0. Agreement is 80%, κ is 0, and the report says 100%. This judge has learned nothing, and the shop looks perfect.</p></div>
+
+<h2 id="6"><span class="no">6</span>Bias: mistakes that lean one way</h2>
+<p>A judge that sometimes slips is noisy. Ask it several times and take the majority. A judge that always slips in the <em>same direction</em> is biased, and asking again does not help. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture15.pdf#page=70">slides 70, 82</a>]</span></p>
+<div class="definition"><p><span class="name">Definition 4 (Judge bias).</span> A tendency to prefer some work for a reason that has nothing to do with its quality.</p></div>
+<div class="scroll"><table>
+<tr><th>Bias</th><th>The judge prefers</th><th>What helps</th></tr>
+<tr><td>Position</td><td>The answer in a certain place</td><td>Judge both orders</td></tr>
+<tr><td>Length</td><td>The longer answer</td><td>Compare answers of similar length, or correct for length</td></tr>
+<tr><td>Self-preference</td><td>Text in its own style</td><td>Use a different model as the judge</td></tr>
+</table></div>
+<p><strong>Back to the shop.</strong> The team compares replies from the old prompt with replies from the new one, 100 pairs, always with the new one first. The judge picks the new one in 70 pairs. Then they swap the order and ask again.</p>
+<ul>
+<li><strong>If the new one wins 70 again,</strong> the judge follows the reply. The new prompt is better.</li>
+<li><strong>If the new one wins only 30,</strong> the judge follows the <em>place</em>. It picked the first reply 70 times in both rounds. You have learned nothing about the prompts.</li>
+</ul>
+<p>So always ask in both orders. Count a win only if both rounds agree, and call the rest a tie. <mark>More examples remove noise. Only a change of design removes bias.</mark></p>
+
+<h2 id="7"><span class="no">7</span>When the same agent passes and fails</h2>
+<p>Now suppose that the grader is perfect. There is still a problem. Run the agent five times on one task, and you get: fail, pass, fail, fail, pass. Did it solve the task? <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture15.pdf#page=9">slides 9–10, 84</a>]</span></p>
+<div class="definition"><p><span class="name">Definition 5 (pass@<i>k</i> and pass^<i>k</i>).</span> <strong>pass@<i>k</i></strong> is the chance that <em>at least one</em> of <i>k</i> attempts succeeds. <strong>pass^<i>k</i></strong> is the chance that <em>all</em> <i>k</i> attempts succeed. For <i>k</i> = 1 both are the average pass rate.</p></div>
+<p>We cannot see these chances, but we can estimate them from the trials.</p>
+<div class="result"><p><strong>Result 2 (From trials).</strong> If <i>c</i> of <i>n</i> trials passed, look at every way to pick <i>k</i> of the <i>n</i> trials. Write C(<i>n</i>, <i>k</i>) for the number of ways. Then</p>
+<p class="eq">pass@<i>k</i> = 1 − C(<i>n</i> − <i>c</i>, <i>k</i>) / C(<i>n</i>, <i>k</i>)</p>
+<p class="eq">pass^<i>k</i> = C(<i>c</i>, <i>k</i>) / C(<i>n</i>, <i>k</i>)</p></div>
+<p><strong>Why.</strong> A pick has no pass in it only if all <i>k</i> come from the <i>n</i> − <i>c</i> failures. A pick is all passes only if all <i>k</i> come from the <i>c</i> passes. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture15.pdf#page=85">slides 85–86</a>]</span></p>
+<p><strong>Plug in.</strong> Five trials, two passes, <i>k</i> = 2. There are C(5, 2) = 10 pairs. C(3, 2) = 3 pairs have no pass, and C(2, 2) = 1 pair has only passes.</p>
+<p class="eq">pass@2 = 1 − 3/10 = 70%, &nbsp; pass^2 = 1/10 = 10%</p>
+<p>The average is 40%. One agent, three honest numbers.</p>
+<figure class="live" id="trials"><figcaption><strong>Figure 2 (One average, two stories).</strong> One task is run ten times. Set how many runs pass and how many attempts <i>k</i> you allow. More attempts push pass@k up and pass^k down, so the gap between them widens.</figcaption>
+<div class="slide js-only"><label for="passes">Runs that pass: <output id="passes-out">5</output> of 10</label><input type="range" id="passes" min="0" max="10" value="5"></div>
+<div class="slide js-only"><label for="tries">Attempts <i>k</i>: <output id="tries-out">3</output></label><input type="range" id="tries" min="1" max="10" value="3"></div>
+<svg id="trials-svg" class="plain" viewBox="0 0 640 250" role="img" aria-label="Ten trials, with bars for pass at k and pass hat k"></svg>
+<p class="general"><strong>In general.</strong> With <i>c</i> passes in <i>n</i> trials, pass@k is one minus the share of <i>k</i>-trial picks that contain no pass, and pass^k is the share that contain only passes.</p>
+</figure>
+<h3>Two agents with the same average</h3>
+<p>The average can hide a large difference. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture15.pdf#page=87">slide 87</a>]</span></p>
+<div class="scroll"><table>
+<tr><th>Agent</th><th>Average</th><th>pass@2</th><th>pass^2</th></tr>
+<tr><td>A: passes every task half of the time</td><td>50%</td><td>83%</td><td>17%</td></tr>
+<tr><td>B: always passes half of the tasks</td><td>50%</td><td>50%</td><td>50%</td></tr>
+</table></div>
+<p>To see A’s numbers, take four trials with two passes. Of the C(4, 2) = 6 pairs, one has no pass and one has only passes. So pass@2 = 5/6 and pass^2 = 1/6. For B nothing changes with <i>k</i>, because its tasks are either safe or hopeless.</p>
+<p>Which number to report depends on the use. <mark>Report pass@<i>k</i> when you can retry and check. Report pass^<i>k</i> when every attempt reaches a person.</mark> <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture15.pdf#page=88">slide 88</a>]</span> A coding agent can try three patches and keep the one that passes the tests. The shop agent gets one try with each customer, so the shop cares about pass^<i>k</i>.</p>
+
+<figure class="pic" id="passk"><figcaption><strong>Figure 3 (The gap, measured).</strong> Customer service tasks in a simulated shop. Dotted lines are pass@k, and solid lines are pass^k. All five models start at one point each and split. The best one succeeds about 60% of the time once, but only about 25% of the time eight times in a row.</figcaption>
+<a class="open" href="assets/img/passk.webp"><img src="assets/img/passk.webp" width="1243" height="580" loading="lazy" alt="Lines for five models. As the number of trials k grows, the dotted lines, at least one success, rise towards 90, and the solid lines, success every time, fall. For gpt-4o the solid line falls from about 60 at one trial to about 25 at eight."></a>
+<p class="credit">Picture: <a href="https://arxiv.org/abs/2406.12045">τ-bench</a> (Yao, Shinn, Razavi and others, 2024), <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. <a href="assets/img/passk.webp">Full size</a></p>
+</figure>
+
+<h2 id="8"><span class="no">8</span>Working recipe: building a grader</h2>
+<ol>
+<li><strong>Split “good” into questions</strong> that can be answered yes or no.</li>
+<li><strong>Give each question to code</strong> if you can. Give the judge only what is left.</li>
+<li><strong>Write the instruction</strong> with the facts the judge needs, and ask for a quote as evidence.</li>
+<li><strong>Label a sample by hand,</strong> with enough bad work in it. If two people disagree, fix the question first.</li>
+<li><strong>Compare.</strong> Compute <i>g</i>, <i>b</i> and κ, and read every disagreement.</li>
+<li><strong>Test for bias.</strong> Swap orders, vary lengths, use another model.</li>
+<li><strong>Run several trials</strong> per task, and report pass@<i>k</i> or pass^<i>k</i> to fit the use.</li>
+<li><strong>Repeat steps 4 and 5</strong> whenever the agent, the judge or the rubric changes.</li>
+</ol>
+<div class="result"><p><strong>Worked example.</strong> The shop repairs its judge.</p>
+<ul>
+<li><strong>Read the disagreements.</strong> Of the 10 bad replies that were passed, 8 gave a <em>false</em> reason, politely. The judge could not know, because it never saw the order.</li>
+<li><strong>Change the instruction.</strong> Add the age of the order, and ask, “Is the stated reason true?”</li>
+<li><strong>Test on 100 new labelled replies,</strong> again 80 good and 20 bad. It passes 76 good ones and catches 18 bad ones.</li>
+<li><strong>Agreement</strong> is (76 + 18)/100 = 94%. The judge passes 78 in all, so <i>e</i> = 0.78 × 0.80 + 0.22 × 0.20 = 0.668, and κ = (0.94 − 0.668)/0.332 ≈ 0.82.</li>
+<li><strong>The reported score</strong> is now 0.78, close to the true 0.80.</li>
+</ul>
+<p>The model did not change. It was given the fact that it needed. New replies were used for the test, because the old ones had shaped the instruction.</p></div>
+
+<h2 id="9"><span class="no">9</span>What the speaker recommends</h2>
+<p>These are John Yang’s opinions from the lecture.</p>
+<ul class="advice">
+<li><strong>Write a unit test when you can.</strong> They are cheap and fast, and they can express a lot. Models are now good enough to help write them. <span class="src">[<a href="https://youtu.be/J61-q-mk9y0?t=1042">video 17:22</a>]</span></li>
+<li><strong>Never use pass@k for customer service.</strong> A customer needs the first answer to be right. <span class="src">[<a href="https://youtu.be/J61-q-mk9y0?t=833">video 13:53</a>]</span></li>
+<li><strong>Use pass@k when one success is enough.</strong> The lecture suggests it for homework 2, if your task is very hard. <span class="src">[<a href="https://youtu.be/J61-q-mk9y0?t=4585">video 76:25</a>]</span></li>
+<li><strong>Choose what the judge sees.</strong> A whole trajectory, the last screen, or only the final text can lead to different grades. Decide on purpose. <span class="src">[<a href="https://youtu.be/J61-q-mk9y0?t=4009">video 66:49</a>]</span></li>
+<li><strong>Do not report only the average.</strong> Two very different agents can share it. <span class="src">[<a href="https://youtu.be/J61-q-mk9y0?t=4732">video 78:52</a>]</span></li>
+</ul>
+
+<h2 id="10"><span class="no">10</span>Common mistakes</h2>
+<ul>
+<li><strong>Using a judge nobody checked.</strong> <em>Instead:</em> label a sample first, and look at both kinds of mistake.</li>
+<li><strong>Reporting only the agreement.</strong> <em>Instead:</em> give κ and the share of bad work that is caught.</li>
+<li><strong>Reporting pass@5 as “the pass rate”.</strong> <em>Instead:</em> always say how many attempts were allowed.</li>
+<li><strong>Using a judge where a test would do.</strong> <em>Instead:</em> write the test. It is cheaper and never changes its mind.</li>
+</ul>
+
+<h2 id="11"><span class="no">11</span>Takeaways</h2>
+<ul>
+<li><strong>Code, LLM, people:</strong> use them in that order, and use people to check the LLM.</li>
+<li>Ask a judge <strong>small, clear questions</strong>, and give it the facts it needs.</li>
+<li><strong>Agreement misleads</strong> when most work is good. Use κ and the catch rate.</li>
+<li><strong>Bias does not average out.</strong> Change the design, for example by judging both orders.</li>
+<li><strong>pass@<i>k</i></strong> is for retries, and <strong>pass^<i>k</i></strong> is for reliability.</li>
+</ul>
+
+<h2 id="12"><span class="no">12</span>Papers for later</h2>
+<p>These are the readings behind this lecture. What each one shows, and why it matters here, will be added later.</p>
+<ul>
+<li><a href="https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents">Demystifying Evals for AI Agents</a></li>
+<li><a href="https://arxiv.org/abs/2306.05685">Judging LLM-as-a-Judge</a></li>
+<li><a href="https://arxiv.org/abs/2305.17926">Large Language Models Are Not Fair Evaluators</a></li>
+<li><a href="https://arxiv.org/abs/2512.17267">AutoMetrics</a></li>
+</ul>
+<p class="sources"><strong>Sources.</strong> The graders, the biases, pass@<i>k</i> and pass^<i>k</i>, and agents A and B are from the lecture. The shop and its numbers, the use of kappa on them, and Result 1 are my additions.</p>
+</main>
+<div class="turn"><a href="14.html">Lecture 14: Fireside Chat with Andrew Ng</a><a href="16.html">Lecture 16: How SWE-bench Was Built</a></div>
+<script>
+(() => {
+// Shared by every interactive figure. A scene is a pure function of its state; only the state is tweened,
+// so a new target can interrupt a move halfway.
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const $ = (id) => document.getElementById(id);
+const smooth = (u) => { const g = (x) => 1 / (1 + Math.exp(-10 * (x - 0.5))); return (g(u) - g(0)) / (g(1) - g(0)); };
+function mix(a, b, u) {
+  if (typeof b === 'number') return typeof a === 'number' ? a + (b - a) * u : b;
+  if (Array.isArray(b)) return b.map((v, i) => mix(a[i], v, u));
+  if (b && typeof b === 'object') return Object.fromEntries(Object.keys(b).map((k) => [k, mix(a[k], b[k], u)]));
+  return b;
+}
+function scene(draw, start) {
+  let now = start, frame = 0;
+  return (to, ms = 900) => {
+    cancelAnimationFrame(frame);
+    if (still.matches || !ms) { draw(now = to); return; }
+    const from = now, t0 = performance.now();
+    const tick = (t) => {
+      const u = Math.min(1, Math.max(0, (t - t0) / ms));
+      draw(now = u === 1 ? to : mix(from, to, smooth(u)));
+      if (u < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+  };
+}
+function tabs(list, onPick) {
+  const all = [...list.querySelectorAll('[role="tab"]')];
+  const pick = (tab, focus) => {
+    all.forEach((t) => { const on = t === tab; t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; $(t.getAttribute('aria-controls')).hidden = !on; });
+    if (focus) tab.focus();
+    onPick(all.indexOf(tab));
+  };
+  all.forEach((t, i) => {
+    t.addEventListener('click', () => pick(t));
+    t.addEventListener('keydown', (e) => {
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault(); pick(all[(to + all.length) % all.length], true);
+    });
+  });
+  pick(all[0]);
+}
+// Buttons that swap the example inside one figure. Text for one example is marked data-case, with the button's value.
+function examples(group, onPick) {
+  const buttons = [...group.querySelectorAll('button')], cases = group.closest('figure').querySelectorAll('[data-case]');
+  buttons.forEach((b) => b.addEventListener('click', () => {
+    buttons.forEach((o) => o.setAttribute('aria-pressed', o === b));
+    cases.forEach((c) => { c.hidden = c.dataset.case !== b.value; });
+    onPick(+b.value);
+  }));
+}
+
+const choose = (n, k) => { if (k < 0 || k > n) return 0; let r = 1; for (let i = 1; i <= k; i++) r = r * (n - k + i) / i; return r; };
+const N = 10, svg = $('trials-svg');
+const draw = ({ any, all, c, k }) => {
+  const dots = Array.from({ length: N }, (_, i) => `<circle cx="${50 + i * 60}" cy="34" r="20" class="${i < Math.round(c) ? 'hit' : 'miss'}"/>`).join('');
+  const bar = (y, name, v, cls) => `<text x="0" y="${y + 26}">${name}</text><rect x="130" y="${y}" width="400" height="36" fill="#f1f1f1"/><rect x="130" y="${y}" width="${400 * v}" height="36" class="${cls}"/><text x="546" y="${y + 26}">${Math.round(100 * v)}%</text>`;
+  svg.innerHTML = dots + bar(84, `pass@${Math.round(k)}`, any, 'g1') + bar(140, 'average', c / N, 'miss') + bar(196, `pass^${Math.round(k)}`, all, 'g2');
+};
+const state = () => { const c = +$('passes').value, k = +$('tries').value; return { c, k, any: 1 - choose(N - c, k) / choose(N, k), all: choose(c, k) / choose(N, k) }; };
+const go = scene(draw, state());
+const update = (ms) => { $('passes-out').textContent = $('passes').value; $('tries-out').textContent = $('tries').value; go(state(), ms); };
+['passes', 'tries'].forEach((id) => $(id).addEventListener('input', () => update(250)));
+update(0);
+
+// Figure 1: a judge against 80 good and 20 bad replies.
+const jsvg = $('judge-svg');
+const drawJudge = ({ g, b }) => {
+  const a = (g + b) / 100, said = (g + 20 - b) / 100, e = said * 0.8 + (1 - said) * 0.2, kappa = e < 1 ? (a - e) / (1 - e) : 0;
+  const W = 470, group = (y, name, size, left, right, cl, cr, tl, tr) => {
+    const w = W * size / 80, x = w * left / size;
+    return `<text x="0" y="${y + 26}">${name}</text><rect x="150" y="${y}" width="${x}" height="38" class="${cl}"/><rect x="${150 + x}" y="${y}" width="${w - x}" height="38" class="${cr}"/><text class="small" x="150" y="${y + 60}">${tl} ${Math.round(left)}, ${tr} ${Math.round(right)}</text>`;
+  };
+  const row = (y, name, v, cls) => `<text class="small" x="0" y="${y + 20}">${name}</text><rect x="210" y="${y}" width="330" height="26" fill="#f1f1f1"/><rect x="210" y="${y}" width="${330 * Math.max(0, v)}" height="26" class="${cls}"/>`;
+  const minus = (v) => v.toFixed(2).replace('-', '−').replace('−0.00', '0.00');
+  jsvg.innerHTML = group(4, '80 good', 80, g, 80 - g, 'g1', 'miss', 'passed', 'failed') + group(88, '20 bad', 20, b, 20 - b, 'g1', 'g2', 'caught', 'let through')
+    + row(180, 'Agreement', a, 'g1') + `<text class="small" x="552" y="200">${Math.round(100 * a)}%</text>` + row(220, 'Kappa', kappa, 'g1') + `<text class="small" x="552" y="240">${minus(kappa)}</text>`
+    + row(260, 'Reported score', said, 'miss') + `<text class="small" x="552" y="280">${Math.round(100 * said)}%</text><path d="M${210 + 330 * 0.8} 256v34" stroke="var(--ink)" stroke-width="2"/>`;
+};
+const judge = () => ({ g: +$('jg').value, b: +$('jb').value });
+const goJudge = scene(drawJudge, judge());
+const updateJudge = (ms) => {
+  const { g, b } = judge(), diff = g + 20 - b - 80;
+  $('jg-out').textContent = g; $('jb-out').textContent = b;
+  $('judge-say').textContent = `The judge lets ${20 - b} of 20 bad replies through. The true score is 80% (black line), and the report is ${diff ? `${Math.abs(diff)} ${Math.abs(diff) === 1 ? 'point' : 'points'} too ${diff > 0 ? 'high' : 'low'}` : 'exactly right, though single verdicts may still be wrong'}.`;
+  goJudge(judge(), ms);
+};
+['jg', 'jb'].forEach((id) => $(id).addEventListener('input', () => updateJudge(200)));
+updateJudge(0);
+
+})();
+</script>
+</body>
+</html>

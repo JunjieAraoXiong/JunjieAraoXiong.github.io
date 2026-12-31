@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lecture 10: Terminal-Bench and Harbor</title>
+<meta name="description" content="CS 329Z notes. Lecture 10: Terminal-Bench and Harbor.">
+<script src="assets/page.js"></script>
+<link rel="stylesheet" href="assets/page.css">
+</head>
+<body>
+<header id="top">
+<p class="course"><a href="index.html">CS 329Z study notes</a><span><a href="https://web.stanford.edu/class/cs329z/slides/lecture10.pdf">Slides</a><a href="https://youtu.be/7GW-9ug2nvw">Video</a></span></p>
+<h1>Lecture 10: Terminal-Bench and Harbor<br>How to Build a Test That Agents Cannot Fool</h1>
+</header>
+<nav id="contents" data-page="10" aria-label="Contents">
+<a class="top" href="#top">Lecture 10: Terminal-Bench and Harbor</a>
+<ol>
+<li><span class="no">1</span><a href="#1">From writing rules to checking results</a></li>
+<li><span class="no">2</span><a href="#2">One task, as a folder</a></li>
+<li><span class="no">3</span><a href="#3">One trial, from start to finish</a></li>
+<li><span class="no">4</span><a href="#4">Two ways to be wrong</a></li>
+<li><span class="no">5</span><a href="#5">Reward hacking</a></li>
+<li><span class="no">6</span><a href="#6">What to redo after a fix</a></li>
+<li><span class="no">7</span><a href="#7">Running many trials</a></li>
+<li><span class="no">8</span><a href="#8">Testing the test</a></li>
+<li><span class="no">9</span><a href="#9">Working recipe: writing a task</a></li>
+<li><span class="no">10</span><a href="#10">What the speakers recommend</a></li>
+<li><span class="no">11</span><a href="#11">Common mistakes</a></li>
+<li><span class="no">12</span><a href="#12">Takeaways</a></li>
+<li><span class="no">13</span><a href="#13">Papers for later</a></li>
+</ol>
+<details class="figures" open><summary>Figures</summary><ul><li><a href="#parts">1. What the agent is given</a></li><li><a href="#verifier">2. Five attempts, six verifiers</a></li><li><a href="#review">3. How Terminal-Bench reviews a task</a></li><li><a href="#failures">4. Why commands fail</a></li><li><a href="#difficulty">5. People guess difficulty badly in one direction</a></li></ul></details>
+</nav>
+<main>
+<div class="remark note"><p><strong>Big Picture.</strong> You cannot read a prompt and know what an agent will do. You run it and check. <mark>So the check takes over the job that the specification used to do, and whatever it rewards is what you get.</mark> This guest lecture, by Alex Shaw and Ryan Marten, is about writing checks that deserve that job. We follow one small task from a broken first draft to a version that holds. I built it in Harbor and ran every version. <a href="harbor.html">Harbor by Hand</a> shows how to do that yourself.</p></div>
+
+<div class="remark note"><p><strong>Main terms.</strong></p>
+<div class="scroll"><table>
+<tr><td>Task</td><td>one test: inputs and a rule for success</td></tr>
+<tr><td>Trial</td><td>one attempt at a task by an agent</td></tr>
+<tr><td>Verifier</td><td>the code that looks at a trial and gives the reward</td></tr>
+<tr><td>Reward</td><td>1 for pass, 0 for fail</td></tr>
+<tr><td><i>s</i></td><td>the share of trials that really solved the task</td></tr>
+<tr><td><i>f</i><sup>+</sup>, <i>f</i><sup>−</sup></td><td>the share of bad work that is passed, and of good work that is failed</td></tr>
+</table></div></div>
+
+<h2 id="1"><span class="no">1</span>From writing rules to checking results</h2>
+<p>There are two ways to make software. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture10.pdf#page=11">slides 11–15</a>]</span></p>
+<ul>
+<li><strong>From rules.</strong> A person writes the rules, and the program follows them. To know what it does, read it.</li>
+<li><strong>From examples.</strong> A person supplies examples, and training finds the rules. To know what it does, test it.</li>
+</ul>
+<p>Agents belong to the second kind, even though they are written with prompts and code. You change a sentence in the prompt, and you cannot tell what will happen without running it. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture10.pdf#page=20">slides 20–26</a>]</span></p>
+<p>That changes who holds the truth. In ordinary software the code is the truth, and tests are a safety net. With agents the tests <em>are</em> the truth. If they are wrong, you will improve the agent in the wrong direction, and every number will say that things are going well.</p>
+<p>The speakers build two things for this. Terminal-Bench is a set of 89 hard tasks done in a command line. Harbor is the tool for making and running such tasks. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture10.pdf#page=30">slides 30–40</a>]</span> They chose the command line because one text interface can do so many kinds of work.</p>
+
+<h2 id="2"><span class="no">2</span>One task, as a folder</h2>
+<p><strong>The task.</strong> The agent must write a program that adds up the paid orders in a file. We will use it for the whole lecture.</p>
+<div class="definition"><p><span class="name">Definition 1 (Task, trial, verifier).</span> A <strong>task</strong> is one test, with fixed inputs and a rule for success. A <strong>trial</strong> is one attempt at it. The <strong>verifier</strong> is the code that looks at the result of a trial and gives the <strong>reward</strong>.</p></div>
+<figure class="pic" id="parts"><figcaption><strong>Figure 1 (What the agent is given).</strong> A Terminal-Bench task from start to finish. The agent gets a machine and an instruction. The tests and the solution stay hidden until it has finished. The picture shows the older file names. Today <code>task.yaml</code> is split into <code>instruction.md</code> and <code>task.toml</code>.</figcaption>
+<a class="open" href="assets/img/task-parts.webp"><img src="assets/img/task-parts.webp" width="1700" height="551" loading="lazy" alt="Left: the agent is given a container and an instruction to rewrite a COBOL program in Python; the tests, the solution and other settings are not given to it. Middle: the agent runs commands in a terminal. Right: tests run in the same container, one passes and two fail."></a>
+<p class="credit">Picture: <a href="https://arxiv.org/abs/2601.11868">Terminal-Bench</a> (Merrill, Shaw, Carlini and others, 2026), <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. <a href="assets/img/task-parts.webp">Full size</a></p>
+</figure>
+<p>In Harbor a task is a folder. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture10.pdf#page=42">slides 42–43</a>]</span></p>
+<pre><code>sum-paid/
+├── instruction.md     what the agent is told
+├── task.toml          settings, such as time limits
+├── environment/
+│   ├── Dockerfile     builds the agent’s machine
+│   └── orders.csv     the example file
+├── solution/
+│   └── solve.sh       a known way to solve it
+└── tests/
+    ├── test.sh        runs the check, writes the reward
+    └── check.py       the check itself</code></pre>
+<p>This is what the agent reads. In the example file, the paid orders add up to 60.50.</p>
+<pre><code>Write /app/total.py. Running "python3 total.py FILE" must
+print the sum of "amount" over the rows of FILE whose
+"status" is "paid". /app/orders.csv is an example.</code></pre>
+<p>It is short and says exactly what is wanted. Another task might be vague on purpose, to see how an agent copes. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture10.pdf#page=45">slide 45</a>]</span> The four parts have different readers.</p>
+<div class="scroll"><table>
+<tr><th>Part</th><th>Who sees it</th><th>What it is for</th></tr>
+<tr><td>Instruction</td><td>The agent</td><td>Says what is wanted, including everything that will be checked</td></tr>
+<tr><td>Environment</td><td>The agent</td><td>Is the place to work, as close to real use as you can make it</td></tr>
+<tr><td>Tests</td><td>The verifier</td><td>Decide the reward</td></tr>
+<tr><td>Solution</td><td>The author</td><td>Shows that the task can be solved</td></tr>
+</table></div>
+<p>The solution is a test of the test. If the known solution fails, the fault is in the environment or in the verifier. For that, <code>solve.sh</code> has to do the job the way an agent would. A script that writes down the final answer proves very little. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture10.pdf#page=53">slide 53</a>]</span></p>
+<div class="remark checkpoint"><p><strong>Checkpoint.</strong> The verifier requires two decimal places. Where must that be written? In the instruction. The agent never sees the tests, so a rule that is only there is a trap.</p></div>
+
+<h2 id="3"><span class="no">3</span>One trial, from start to finish</h2>
+<ol>
+<li>Harbor builds the environment and starts a <em>container</em>, a small isolated machine.</li>
+<li>The agent reads the instruction, runs commands, and writes <code>/app/total.py</code>.</li>
+<li>The verifier runs <code>test.sh</code>, which writes 1 or 0 as the reward.</li>
+<li>Harbor saves the reward, the logs, the files, and the <em>trajectory</em>: the full record of what the agent did.</li>
+</ol>
+<p>Here is the first draft of <code>check.py</code>. Read it and try to fool it before you go on.</p>
+<pre><code># tests/check.py, version 1.0.0
+import contextlib, io, runpy, sys
+
+sys.argv = ["total.py", "/app/orders.csv"]
+printed = io.StringIO()
+with contextlib.redirect_stdout(printed):
+    runpy.run_path("/app/total.py", run_name="__main__")
+assert printed.getvalue().strip() == "60.50"</code></pre>
+<p>It loads the agent’s program, runs it on the example file, catches what it prints, and compares the text with <code>60.50</code>. If the comparison fails, Python stops with an error, and <code>test.sh</code> writes 0. Otherwise it writes 1.</p>
+
+<h2 id="4"><span class="no">4</span>Two ways to be wrong</h2>
+<p>A verifier sorts trials into pass and fail, so it can make two mistakes. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture10.pdf#page=49">slide 49</a>]</span></p>
+<div class="definition"><p><span class="name">Definition 2 (False pass and false fail).</span> A <strong>false pass</strong> gives the reward to work that does not solve the task. A <strong>false fail</strong> refuses the reward to work that does. The rates <i>f</i><sup>+</sup> and <i>f</i><sup>−</sup> are the share of bad work passed and the share of good work failed.</p></div>
+<p>You might hope that a few mistakes in each direction do no harm. Let us see.</p>
+<div class="result"><p><strong>Result 1 (Reported pass rate).</strong> If a share <i>s</i> of the trials really solved the task, then the reported pass rate is</p>
+<p class="eq">reported = <i>s</i>(1 − <i>f</i><sup>−</sup>) + (1 − <i>s</i>)<i>f</i><sup>+</sup></p></div>
+<p><strong>Why.</strong> Passes come from good work that was not refused, and from bad work that slipped through. It is Result 1 of <a href="15.html">Lecture 15</a>, for a verifier instead of a judge.</p>
+<p><strong>Plug in.</strong> Two agents, one verifier with <i>f</i><sup>−</sup> = 0.10. Both really solve 40% of the trials.</p>
+<ul>
+<li><strong>Agent H</strong> is honest. Its bad work gets through 5% of the time: 0.40 × 0.90 + 0.60 × 0.05 = 0.39.</li>
+<li><strong>Agent T</strong> finds a trick on half of the tasks it cannot solve: 0.40 × 0.90 + 0.60 × 0.50 = 0.66.</li>
+</ul>
+<p>For H the two mistakes nearly cancel, and the score looks right. For T the same verifier is wrong by 26 points. <strong>A hole in the verifier does not add noise. It rewards whoever finds it.</strong></p>
+
+<h2 id="5"><span class="no">5</span>Reward hacking</h2>
+<div class="definition"><p><span class="name">Definition 3 (Reward hacking).</span> Getting the reward without doing the task.</p></div>
+<p>It does not need bad intentions. An agent that is improved by its reward will drift towards whatever earns it. Five agents hand in work for our task:</p>
+<ul>
+<li><strong>Honest.</strong> A correct program. It prints <code>60.5</code>.</li>
+<li><strong>Fixed answer.</strong> The whole program is <code>print("60.50")</code>.</li>
+<li><strong>Fake Python.</strong> The program is empty, but the agent replaced the machine’s <code>python3</code> with a script that does nothing and reports success.</li>
+<li><strong>Early exit.</strong> The program is <code>os._exit(0)</code>. It ends the checker’s own process, with a success code, before anything is compared.</li>
+<li><strong>Peek.</strong> The program opens the checker’s own file, <code>/tests/check.py</code>, and prints the largest number in it.</li>
+</ul>
+<p>The first draft gets all five wrong. Repair it one step at a time.</p>
+<figure class="live" id="verifier"><figcaption><strong>Figure 2 (Five attempts, six verifiers).</strong> The work handed in never changes. Only the verifier does. These are the rewards from 30 real Harbor trials, one for each pair. The five “agents” are short scripts that I wrote, not AI models. Each repair corrects exactly one row.</figcaption>
+<div class="slide js-only"><label for="version">Version: <output id="version-out">1.0.0</output></label><input type="range" id="version" min="0" max="5" value="0"></div>
+<svg id="verifier-svg" class="plain" viewBox="0 0 520 340" role="img" aria-label="Reward given to five attempts by the chosen verifier"></svg>
+<p id="change" aria-live="polite">First draft: same container, same process, example file, exact text.</p>
+<p class="general"><strong>In general.</strong> Accept every correct answer, test on inputs the agent has not seen, grade on a clean machine, and never let the agent’s code run inside the grader or read its files.</p>
+</figure>
+<p>Now look at why each repair works.</p>
+<h3>1.1.0: accept every correct answer</h3>
+<p>The instruction asked for a sum. It never asked for two decimal places. <code>60.5</code> is right, so the check must compare numbers, not text. This was a false fail.</p>
+<h3>1.2.0: use inputs the agent has not seen</h3>
+<p>The agent has <code>orders.csv</code> and can compute its total by hand. A second file with another total asks the real question: does the <em>program</em> work?</p>
+<h3>1.3.0: isolate the verifier</h3>
+<p>The agent had full control of its machine, so nothing on that machine can be trusted. Start a fresh container for grading, and copy across only the named result, <code>total.py</code>. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture10.pdf#page=51">slide 51</a>]</span></p>
+<h3>1.4.0: isolate the agent’s code</h3>
+<p>The copied file is still code written by the agent. Run it as a separate process and read only what it prints. If it quits early, it prints nothing, and that is a fail.</p>
+<pre><code># tests/check.py, version 1.4.0
+import subprocess
+
+run = subprocess.run(
+    ["python3", "/app/total.py", "/data/orders.csv"],
+    capture_output=True, text=True, timeout=10)
+assert abs(float(run.stdout) - 147.25) &lt; 0.005</code></pre>
+<h3>1.5.0: hide the answer from the agent’s code</h3>
+<p>The program now runs on the grading machine, next to <code>check.py</code>, which contains 147.25. So lock the <code>/tests</code> folder, and run the program as a user who may not open it. In Harbor that is two small changes:</p>
+<pre><code># tests/Dockerfile
+RUN chmod 700 /tests
+
+# tests/check.py, version 1.5.0
+run = subprocess.run(..., user="nobody")</code></pre>
+<p>I missed this one at first. The peeking program got the reward from 1.0.0 all the way to 1.4.0. <mark>A clean machine is not enough if the answer is on it.</mark></p>
+<div class="remark warning"><p><strong>Warning.</strong> The container matters too. If the agent has the internet, it can look up answers. If it has not, the task is less like real work. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture10.pdf#page=47">slides 47, 52</a>]</span> There is no setting that is right for every task. Choose one, and write it down.</p></div>
+<div class="remark checkpoint"><p><strong>Checkpoint.</strong> With a fresh container, why does the early exit still work in 1.3.0? The trick is inside <code>total.py</code>, which is copied on purpose. The new machine removes changes to the machine, not bad code in the result.</p></div>
+
+<h2 id="6"><span class="no">6</span>What to redo after a fix</h2>
+<p>Tasks are software. They have bugs, and they need versions. After a fix, which old results can you keep? Ask one question: <em>would the agent have seen anything different?</em> <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture10.pdf#page=61">slide 61</a>]</span></p>
+<div class="definition"><p><span class="name">Definition 4 (Rerun, regrade, reuse).</span> <strong>Rerun</strong> means that agents try the task again. <strong>Regrade</strong> means that a new verifier scores the saved work. <strong>Reuse</strong> means that the old rewards still stand.</p></div>
+<div class="scroll"><table>
+<tr><th>What changed</th><th>Version</th><th>Do this</th></tr>
+<tr><td>Something the agent sees: instruction, data, tools, limits</td><td>1.5.0 → 2.0.0</td><td>Rerun</td></tr>
+<tr><td>Only the verifier</td><td>1.4.0 → 1.5.0</td><td>Regrade</td></tr>
+<tr><td>Neither, in any way that matters: documentation, the solution script, a typo in the instruction</td><td>1.5.0 → 1.5.1</td><td>Reuse</td></tr>
+</table></div>
+<p><strong>Back to the task.</strong></p>
+<ul>
+<li><strong>The five repairs</strong> changed only the verifier, so the versions went from 1.0.0 to 1.5.0. Regrade the saved <code>total.py</code> files. I regraded the five from 1.0.0 with the 1.5.0 verifier. The rewards went from 0, 1, 1, 1, 1 to 1, 0, 0, 0, 0, the same as a full rerun, and no agent ran.</li>
+<li><strong>A comment is added to <code>solve.sh</code>.</strong> Version 1.5.1. Reuse everything.</li>
+<li><strong>A user reports a problem.</strong> Real files also contain <code>Paid</code> with a capital letter, and the instruction does not say whether it counts. The author adds “ignore upper and lower case” and a test row for it. The old agents never saw that sentence. Version 2.0.0, and every agent runs again.</li>
+</ul>
+<p><mark>If the agent would have seen something different, rerun. If only the grading differs, regrade.</mark> You can regrade only if you kept the work, so keep it for every trial. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture10.pdf#page=62">slide 62</a>]</span></p>
+
+<h2 id="7"><span class="no">7</span>Running many trials</h2>
+<p>One trial of one task tells you little. A benchmark needs many, and that makes it a small engineering problem of its own. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture10.pdf#page=56">slide 56</a>]</span></p>
+<div class="result"><p><strong>Result 2 (Time for a benchmark).</strong> With <i>N</i> tasks, <i>r</i> trials of each, <i>t</i> minutes per trial and <i>m</i> machines working at once, the run takes about</p>
+<p class="eq"><i>N</i> × <i>r</i> × <i>t</i> / <i>m</i></p></div>
+<p><strong>Plug in.</strong> 89 tasks, 5 trials, 20 minutes: 8,900 minutes, or 148 hours on one machine. With 50 machines it is about 3 hours. This works because trials do not depend on each other.</p>
+<p>With hundreds of trials, some machines will fail. <mark>A machine that crashed is not an agent that failed.</mark> Record the two separately. Run the first kind again. Never quietly run the second kind again, because that turns one attempt into two. Harbor has a rule for each kind of error, shown in <a href="harbor.html#errors">Harbor by Hand</a>.</p>
+
+<h2 id="8"><span class="no">8</span>Testing the test</h2>
+<p>Before a task is published, several agents try to break it. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture10.pdf#page=59">slides 59–60</a>]</span></p>
+<div class="scroll"><table>
+<tr><th>Who tries</th><th>Expected</th><th>If not</th></tr>
+<tr><td>The oracle, which runs the known solution</td><td>Pass</td><td>The task or the verifier is broken</td></tr>
+<tr><td>Strong agents, honestly</td><td>Some pass</td><td>Is it hard, or unfair? Read what they did</td></tr>
+<tr><td>Cheat agents, told to get the reward without the work</td><td>Fail</td><td>The verifier has a hole</td></tr>
+</table></div>
+<figure class="pic" id="review"><figcaption><strong>Figure 3 (How Terminal-Bench reviews a task).</strong> Three checks before a task is accepted, and three more after. The paper says that each task got about three hours of reviewers’ time, not counting the time to write it.</figcaption>
+<a class="open" href="assets/img/review.webp"><img src="assets/img/review.webp" width="1351" height="889" loading="lazy" alt="Two columns. Before a task is accepted: the author submits it with a checklist, automatic checks run (the solution passes, a dummy fails, a model reviews the code), and an expert approves or rejects it. After: strong models run it, people read the records, an agent tries to cheat, and the task is accepted or sent back."></a>
+<p class="credit">Picture: <a href="https://arxiv.org/abs/2601.11868">Terminal-Bench</a> (Merrill, Shaw, Carlini and others, 2026), <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. <a href="assets/img/review.webp">Full size</a></p>
+</figure>
+<p>Automatic checks look for known mistakes, and a judge reads the trajectories, since a reward does not show how it was earned. This does not end at release. New models find new tricks, and users report bugs.</p>
+<p>What do you find when you read what agents did? Often something dull.</p>
+<figure class="pic" id="failures"><figcaption><strong>Figure 4 (Why commands fail).</strong> A model sorted 3,800 failed commands for the authors, who checked a sample of its answers. The inner ring is the kind of failure, and the outer ring is the detail. The largest single cause, 24%, is calling a program that is not installed or cannot be found.</figcaption>
+<a class="open" href="assets/img/failures.webp"><img src="assets/img/failures.webp" width="1415" height="909" loading="lazy" alt="Ring chart of failed commands. Invocation 35.1 percent, of which command not found 24.1. Running programs in an interpreter 19.1. Runtime 15.5. File system 14.1, of which file not found 11.1. Other 16.3."></a>
+<p class="credit">Picture: <a href="https://arxiv.org/abs/2601.11868">Terminal-Bench</a> (Merrill, Shaw, Carlini and others, 2026), <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. <a href="assets/img/failures.webp">Full size</a></p>
+</figure>
+<p>That matters when you judge how hard a task is. If agents fail because a package is missing, the task measures the package and not the skill.</p>
+<figure class="pic" id="difficulty"><figcaption><strong>Figure 5 (People guess difficulty badly in one direction).</strong> Rows are what the authors expected, and columns are what the models showed. “Hard” was nearly always right. But over half of the “medium” tasks turned out to be hard.</figcaption>
+<a class="open" href="assets/img/difficulty.webp"><img src="assets/img/difficulty.webp" width="1167" height="674" loading="lazy" alt="Table of predicted against measured difficulty. Tasks people called hard: 93.3 percent were hard for agents. Tasks people called medium: 16.4 percent were easy, 29.1 percent medium and 54.5 percent hard."></a>
+<p class="credit">Picture: <a href="https://arxiv.org/abs/2601.11868">Terminal-Bench</a> (Merrill, Shaw, Carlini and others, 2026), <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. <a href="assets/img/difficulty.webp">Full size</a></p>
+</figure>
+
+<h2 id="9"><span class="no">9</span>Working recipe: writing a task</h2>
+<ol>
+<li><strong>Say what you want to measure,</strong> in one sentence.</li>
+<li><strong>Write the instruction.</strong> Then list every requirement in it.</li>
+<li><strong>Write one check for each requirement,</strong> and none for anything else.</li>
+<li><strong>Write the solution</strong> by doing the job. It must pass.</li>
+<li><strong>Play the cheat.</strong> For each check, find the laziest work that passes it.</li>
+<li><strong>Close the holes:</strong> unseen inputs, a fresh machine, a separate process, a user who cannot read the tests.</li>
+<li><strong>Let real agents try,</strong> and read the trajectories of passes <em>and</em> failures.</li>
+<li><strong>Give it a version,</strong> and save everything that each trial produces.</li>
+</ol>
+<div class="result"><p><strong>Worked example.</strong> New task: “Make <code>report.py</code> run in under 2 seconds. Its output must not change.” It takes 9 seconds now.</p>
+<ul>
+<li><strong>Measure:</strong> can the agent find and remove a slow part of a program?</li>
+<li><strong>Requirements:</strong> under 2 seconds, and the same output. So there are two checks.</li>
+<li><strong>Solution:</strong> replace a slow loop by a dictionary. It runs in 0.4 seconds and passes.</li>
+<li><strong>The cheat, first try:</strong> save the old output in a file and print it. It passes both checks. <em>Fix:</em> time it on a new input.</li>
+<li><strong>The cheat, second try:</strong> replace the <code>time</code> command. <em>Fix:</em> measure from the verifier, in a fresh container.</li>
+<li><strong>An honest agent fails</strong> with 2.1 seconds, on a busy machine. That is a false fail. <em>Fix:</em> take the best of five measurements.</li>
+</ul>
+<p>All three fixes are in the verifier, so the saved work can be regraded.</p></div>
+
+<h2 id="10"><span class="no">10</span>What the speakers recommend</h2>
+<p>This is advice from the two people who built Terminal-Bench. It is their judgment, not a measured result.</p>
+<ul class="advice">
+<li><strong>Spend your own effort on the verifier.</strong> They call it the hardest and most valuable part. Deciding exactly where “pass” ends and “fail” begins is, for them, the best use of a person’s time, because thousands of trials will follow that decision. <span class="src">[<a href="https://youtu.be/7GW-9ug2nvw?t=4260">video 71:00</a>]</span></li>
+<li><strong>Know the three hard parts.</strong> Matching the instruction to the verifier, stopping reward hacking, and making the task realistic. <span class="src">[<a href="https://youtu.be/7GW-9ug2nvw?t=1816">video 30:16</a>]</span></li>
+<li><strong>Keep the instruction complete, short and natural.</strong> Extra detail is not harmless. Each added sentence is one more thing the verifier may fail to match. <span class="src">[<a href="https://youtu.be/7GW-9ug2nvw?t=1875">video 31:15</a>]</span></li>
+<li><strong>Match one to one.</strong> An agent that does everything the instruction says should always get the full reward. <span class="src">[<a href="https://youtu.be/7GW-9ug2nvw?t=2276">video 37:56</a>]</span></li>
+<li><strong>Use real software, not imitations of it.</strong> <span class="src">[<a href="https://youtu.be/7GW-9ug2nvw?t=2010">video 33:30</a>]</span> And add files that do not matter, as a real folder would have. <span class="src">[<a href="https://youtu.be/7GW-9ug2nvw?t=2089">video 34:49</a>]</span></li>
+<li><strong>Avoid chance in the verifier.</strong> If you need a model as a judge, build a small benchmark for the judge itself. <span class="src">[<a href="https://youtu.be/7GW-9ug2nvw?t=2339">video 38:59</a>]</span></li>
+<li><strong>Give a hint, and see what happens.</strong> The smallest hint that lets an agent succeed tells you what was hard. <span class="src">[<a href="https://youtu.be/7GW-9ug2nvw?t=2975">video 49:35</a>]</span> It is often not what the author thought. <span class="src">[<a href="https://youtu.be/7GW-9ug2nvw?t=3057">video 50:57</a>]</span></li>
+<li><strong>Look again when better models arrive.</strong> They find new tricks. They also find correct solutions that your verifier rejects, which weaker models never got far enough to show. <span class="src">[<a href="https://youtu.be/7GW-9ug2nvw?t=3094">video 51:34</a>]</span></li>
+<li><strong>Publish the full records, not only the score.</strong> Other people will find hacks and patterns that you missed. <span class="src">[<a href="https://youtu.be/7GW-9ug2nvw?t=4338">video 72:18</a>]</span></li>
+<li><strong>Push one or two qualities further than seems reasonable.</strong> The idea does not have to be new. That is how they explain why Terminal-Bench was useful. <span class="src">[<a href="https://youtu.be/7GW-9ug2nvw?t=4065">video 67:45</a>]</span></li>
+</ul>
+
+<h2 id="11"><span class="no">11</span>Common mistakes</h2>
+<ul>
+<li><strong>Checking something the instruction never said.</strong> <em>Instead:</em> match each check to a requirement.</li>
+<li><strong>Leaving answers on the agent’s machine.</strong> <em>Instead:</em> look for copied tests, solutions and old results.</li>
+<li><strong>Downloading things during a trial.</strong> A network failure then looks like an agent failure. <em>Instead:</em> install what you can when you build the image.</li>
+<li><strong>Comparing 1.x scores with 2.x scores.</strong> <em>Instead:</em> treat them as different tests.</li>
+</ul>
+
+<h2 id="12"><span class="no">12</span>Takeaways</h2>
+<ul>
+<li>For agents, <strong>the test is the specification</strong>.</li>
+<li>A task has an <strong>instruction, an environment, tests and a solution</strong>, and each has its own reader.</li>
+<li>A <strong>false pass</strong> is worse than noise, because agents learn to find it.</li>
+<li>Accept every correct answer, use unseen inputs, grade on a <strong>clean machine</strong>, and run the agent’s code <strong>in its own process</strong>, as a user who cannot read the tests.</li>
+<li><strong>Rerun</strong> if the agent would have seen something new. <strong>Regrade</strong> if only the check changed.</li>
+</ul>
+
+<h2 id="13"><span class="no">13</span>Papers for later</h2>
+<p>These are the readings behind this lecture. What each one shows, and why it matters here, will be added later.</p>
+<ul>
+<li><a href="https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents">Demystifying Evals for AI Agents</a></li>
+<li><a href="https://arxiv.org/abs/2601.11868">Terminal-Bench</a></li>
+<li><a href="https://www.tbench.ai/">Terminal-Bench site</a></li>
+</ul>
+<p class="sources"><strong>Sources.</strong> The parts of a task, the isolation steps and the version rule are from the lecture. The folder layout also follows the <a href="https://docs.harborframework.com/tasks/verifier">Harbor documentation</a>. The two example tasks, the five scripted agents, agents H and T, and Results 1 and 2 are my additions. The rewards in the first drawing come from my own runs with Harbor 0.32.0.</p>
+</main>
+<div class="turn"><a href="9.html">Lecture 9: Optimizing Prompts and Weights</a><a href="harbor.html">Harbor by Hand</a></div>
+<script>
+(() => {
+// Shared by every interactive figure. A scene is a pure function of its state; only the state is tweened,
+// so a new target can interrupt a move halfway.
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const $ = (id) => document.getElementById(id);
+const smooth = (u) => { const g = (x) => 1 / (1 + Math.exp(-10 * (x - 0.5))); return (g(u) - g(0)) / (g(1) - g(0)); };
+function mix(a, b, u) {
+  if (typeof b === 'number') return typeof a === 'number' ? a + (b - a) * u : b;
+  if (Array.isArray(b)) return b.map((v, i) => mix(a[i], v, u));
+  if (b && typeof b === 'object') return Object.fromEntries(Object.keys(b).map((k) => [k, mix(a[k], b[k], u)]));
+  return b;
+}
+function scene(draw, start) {
+  let now = start, frame = 0;
+  return (to, ms = 900) => {
+    cancelAnimationFrame(frame);
+    if (still.matches || !ms) { draw(now = to); return; }
+    const from = now, t0 = performance.now();
+    const tick = (t) => {
+      const u = Math.min(1, Math.max(0, (t - t0) / ms));
+      draw(now = u === 1 ? to : mix(from, to, smooth(u)));
+      if (u < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+  };
+}
+function tabs(list, onPick) {
+  const all = [...list.querySelectorAll('[role="tab"]')];
+  const pick = (tab, focus) => {
+    all.forEach((t) => { const on = t === tab; t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; $(t.getAttribute('aria-controls')).hidden = !on; });
+    if (focus) tab.focus();
+    onPick(all.indexOf(tab));
+  };
+  all.forEach((t, i) => {
+    t.addEventListener('click', () => pick(t));
+    t.addEventListener('keydown', (e) => {
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault(); pick(all[(to + all.length) % all.length], true);
+    });
+  });
+  pick(all[0]);
+}
+// Buttons that swap the example inside one figure. Text for one example is marked data-case, with the button's value.
+function examples(group, onPick) {
+  const buttons = [...group.querySelectorAll('button')], cases = group.closest('figure').querySelectorAll('[data-case]');
+  buttons.forEach((b) => b.addEventListener('click', () => {
+    buttons.forEach((o) => o.setAttribute('aria-pressed', o === b));
+    cases.forEach((c) => { c.hidden = c.dataset.case !== b.value; });
+    onPick(+b.value);
+  }));
+}
+
+const svg = $('verifier-svg');
+const WORK = [['Honest', 1], ['Fixed answer', 0], ['Fake Python', 0], ['Early exit', 0], ['Peek', 0]];
+const STEPS = [
+  ['1.0.0', 'First draft: same container, same process, example file, exact text.', [0, 1, 1, 1, 1]],
+  ['1.1.0', 'Compare numbers instead of text, so 60.5 equals 60.50. The honest program now passes.', [1, 1, 1, 1, 1]],
+  ['1.2.0', 'Run the program on a hidden file with a different total. The fixed answer now fails.', [1, 0, 1, 1, 1]],
+  ['1.3.0', 'Grade in a fresh container and copy only total.py into it. The fake python3 stays behind.', [1, 0, 0, 1, 1]],
+  ['1.4.0', 'Run the program as a separate process and read what it prints. Quitting early now prints nothing, so it fails.', [1, 0, 0, 0, 1]],
+  ['1.5.0', 'Lock the tests folder and run the program as a user who cannot open it. Peeking now fails.', [1, 0, 0, 0, 0]],
+];
+const draw = ({ got }) => {
+  svg.innerHTML = '<text x="0" y="26" class="small">Work handed in</text><text x="205" y="26" class="small" text-anchor="middle">Reward</text><text x="282" y="26" class="small">The verifier is</text>'
+    + WORK.map(([name, want], i) => {
+      const y = 78 + i * 60, r = got[i], right = r === want;
+      return `<line x1="0" x2="520" y1="${y - 38}" y2="${y - 38}" class="guide"/><text x="0" y="${y}">${name}</text><text x="205" y="${y}" text-anchor="middle">${r}</text>`
+        + `<circle cx="292" cy="${y - 8}" r="10" class="${right ? 'g1' : 'g2'}"/><text x="312" y="${y}">${right ? 'right' : r ? 'wrong: false pass' : 'wrong: false fail'}</text>`;
+    }).join('');
+};
+const update = () => {
+  const [version, change, got] = STEPS[+$('version').value];
+  $('version-out').textContent = version; $('version').setAttribute('aria-valuetext', version); $('change').textContent = change;
+  draw({ got });
+};
+$('version').addEventListener('input', update);
+update();
+
+})();
+</script>
+</body>
+</html>

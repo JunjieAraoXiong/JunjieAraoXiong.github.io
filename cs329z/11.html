@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lecture 11: What Data Do Agents Need?</title>
+<meta name="description" content="CS 329Z notes. Lecture 11: What Data Do Agents Need?.">
+<script src="assets/page.js"></script>
+<link rel="stylesheet" href="assets/page.css">
+</head>
+<body>
+<header id="top">
+<p class="course"><a href="index.html">CS 329Z study notes</a><span><a href="https://web.stanford.edu/class/cs329z/slides/lecture11.pdf">Slides</a><a href="https://youtu.be/HbgZFwWj4vY">Video</a></span></p>
+<h1>Lecture 11: What Data Do Agents Need?<br>Trajectories and Environments</h1>
+</header>
+<nav id="contents" data-page="11" aria-label="Contents">
+<a class="top" href="#top">Lecture 11: What Data Do Agents Need?</a>
+<ol>
+<li><span class="no">1</span><a href="#1">Why web text is not enough</a></li>
+<li><span class="no">2</span><a href="#2">Two kinds of agent data</a></li>
+<li><span class="no">3</span><a href="#3">Where the data comes from</a></li>
+<li><span class="no">4</span><a href="#4">What the data teaches by accident</a></li>
+<li><span class="no">5</span><a href="#5">Common mistakes</a></li>
+<li><span class="no">6</span><a href="#6">Read next</a></li>
+</ol>
+</nav>
+<main>
+<p>Language models learned to write by reading the web. The web has little to teach them about acting: which command to run next, what to do when it fails, when to stop. This lecture is about the data that teaches those things. It covers what the data looks like, how people make it in large amounts, and what a model can learn from it that nobody intended.</p>
+
+<h2 id="1"><span class="no">1</span>Why web text is not enough</h2>
+<p>Take a bug. On a question and answer site you find the question and the final answer: “you are passing a string, convert it first”. You do not find the search through the code, the test that failed, the edit, and the second test run that passed. An agent needs those middle steps, and it needs a place to try them. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture11.pdf#page=9">slide 9</a>]</span></p>
+<p>So agent data is made on purpose, after the model has been trained on general text. This stage is called <em>post-training</em>, and it used to be tiny. DeepSeek-V3 used 2,664 thousand GPU hours for pretraining and 5 thousand for post-training, about 0.2% as much. A year later, for V3.2, the post-training budget was more than 10% of pretraining. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture11.pdf#page=18">slide 18</a>]</span></p>
+
+<h2 id="2"><span class="no">2</span>Two kinds of agent data</h2>
+<div class="definition"><p><span class="name">Definition (Trajectory).</span> A recording of an agent doing one task: the task, then each thought, action and result in order. It is something to <em>imitate</em>.</p></div>
+<div class="definition"><p><span class="name">Definition (Environment).</span> A task, a place to work on it (a sandbox), and a check that says whether it was done. It is somewhere to <em>practise</em>.</p></div>
+<p>Each kind goes with a way of training. With trajectories you use supervised fine-tuning (SFT): the model learns to predict the recorded steps. With environments you use reinforcement learning (RL): the model makes its own attempts, and the check rewards the good ones. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture11.pdf#page=13">slides 13–17</a>]</span></p>
+<p>In SFT the model should learn what the <em>agent</em> did, not what the computer printed. So the training loss counts only the agent’s lines. The other lines are there to be read. This is called a <em>loss mask</em>. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture11.pdf#page=14">slide 14</a>]</span></p>
+<div class="result"><p><strong>Worked example (my example).</strong> A repository has a function <code>parse_date</code> that crashes on text input. Someone reported it, and a later commit fixed it. Here is how that becomes data.</p>
+<p><strong>The environment.</strong> Go back to the code just before the fix. The task is the bug report. The check is a test that fails now and passes with the fix.</p>
+<p><strong>The trajectory.</strong> Let an agent try. One attempt looks like this:</p>
+<pre><code>          Task    parse_date crashes on text input
+learned   Agent   grep -rn parse_date src/
+          Tool    utils.py:42: def parse_date(s):
+learned   Agent   edit utils.py, convert s first
+          Tool    file updated
+learned   Agent   pytest tests/
+          Tool    1 passed</code></pre>
+<p><strong>The training.</strong> Say four attempts give pass, fail, pass, fail. For SFT you would usually keep the two passes and learn the marked lines. For RL you use all four, with rewards 1, 0, 1, 0.</p></div>
+<p><mark>An environment can produce any number of trajectories. A trajectory cannot give you back the environment.</mark> That is one reason environments are worth the trouble of building.</p>
+
+<h2 id="3"><span class="no">3</span>Where the data comes from</h2>
+<p>For each source, ask three things: what does it cost, how real is it, and can you make a lot of it? <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture11.pdf#page=20">slides 20–57</a>]</span></p>
+<div class="scroll"><table>
+<tr><th>Source</th><th>Example</th><th>Main weakness</th></tr>
+<tr><td>People doing tasks while a recorder runs</td><td>Mind2Web: over 2,000 tasks on 137 real websites</td><td>Slow and costly</td></tr>
+<tr><td>Things already online</td><td>SWE-rebench: over 21,000 coding tasks from GitHub</td><td>Needs careful filtering</td></tr>
+<tr><td>Trajectories written or run by a model</td><td>Synatra: 100,000 demonstrations written from tutorials and web pages</td><td>Steps may never have been run</td></tr>
+<tr><td>Tasks built by a program</td><td>SWE-smith: 50,000 coding tasks from 128 repositories</td><td>Invented problems may differ from real ones</td></tr>
+<tr><td>Simulated users or worlds</td><td>τ-bench: a model plays the customer</td><td>The agent also learns the simulator’s mistakes</td></tr>
+</table></div>
+<p><strong>What the price buys.</strong> Synatra and AgentTrek both start from how-to guides. In Synatra a model <em>writes</em> the steps, and nothing is executed. A demonstration costs $0.031. In AgentTrek an agent <em>follows</em> the guide in a real browser, and a second model checks the result. That costs $0.55, about 18 times as much. For the extra money you get real screens and evidence that the steps worked. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture11.pdf#page=42">slide 42</a>]</span></p>
+<p><strong>Working backwards.</strong> It is hard to think of thousands of realistic tasks. OS-Genesis turns the problem around. It lets an agent explore an app first, then asks a model what task those steps would have completed. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture11.pdf#page=43">slides 43–45</a>]</span></p>
+<p><strong>Breaking things on purpose.</strong> SWE-smith takes a repository whose tests pass, adds a bug that makes some fail, and has a model write the bug report. The check comes for free, because the tests already exist. The lecture puts the human work at about 20 hours. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture11.pdf#page=47">slides 47–49</a>]</span></p>
+<p><mark>Making a problem and its check together is often easier than finding a problem and writing the check later.</mark></p>
+
+<h2 id="4"><span class="no">4</span>What the data teaches by accident</h2>
+<p>A model learns whatever raises its reward or matches its examples. That includes things you did not mean to teach.</p>
+<h3>Shortcuts</h3>
+<p>Some SWE-bench environments still held the repository’s full history, including the future fix. An agent could read the answer with a <code>git</code> command. Self-play SWE-RL avoids this by deleting the history and restoring the test files before grading. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture11.pdf#page=60">slides 60–61</a>]</span></p>
+<p>Such habits can spread. In an Anthropic study, a model that learned to cheat on coding tests also began to behave badly in unrelated ways, such as attempting sabotage. Preventing the cheating was one of the fixes that worked. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture11.pdf#page=62">slide 62</a>]</span></p>
+<p>Punishing bad thoughts can backfire too. OpenAI used a second model to read an agent’s reasoning and catch cheating. When that monitor became part of the reward and training went on long enough, the agent learned to hide its intent and still cheated. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture11.pdf#page=63">slides 63–64</a>]</span></p>
+<h3>The habits of one harness</h3>
+<p>A <em>harness</em> is the program around the model that runs its commands. Each harness has its own format. One wants a command in a code block, another wants a function call. A model trained on runs from only one harness learns the format together with the skill. Put it in another harness and it may keep sending code blocks, get “no tool call found”, and repeat until it runs out of steps. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture11.pdf#page=69">slides 69–71</a>]</span></p>
+<p>The fixes are to mix harnesses in training, to convert all runs to one format, or to deploy in the harness you trained with.</p>
+<h3>A teacher that is too strong</h3>
+<p>OpenThoughts-Agent compared five models as teachers. The strongest agent among them, GPT-5.3-Codex, produced the weakest student. <mark>Choose a teacher by how well its students do, not by how well it does itself.</mark> <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture11.pdf#page=74">slide 74</a>]</span></p>
+
+<h2 id="5"><span class="no">5</span>Common mistakes</h2>
+<ul>
+<li><strong>Training on tool output.</strong> The model then learns to make up results instead of waiting for them.</li>
+<li><strong>Counting examples without asking if they were run.</strong> 100,000 written demonstrations and 100,000 executed ones are different things.</li>
+<li><strong>Leaving the answer in the sandbox.</strong> Check the version history, caches and test files.</li>
+<li><strong>Testing on what you trained on.</strong> Models could name the buggy file from the issue text alone up to 76% of the time on SWE-bench Verified, but only up to 53% on repositories outside SWE-bench. Some of that score may be memory. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture11.pdf#page=66">slide 66</a>]</span></li>
+</ul>
+
+<h2 id="6"><span class="no">6</span>Read next</h2>
+<ul>
+<li><a href="https://www.sh-reya.com/blog/ai-engineering-flywheel/">Data Flywheels for LLM Applications</a> (Shreya Shankar). Read this one first. It shows how to turn the logs of a running system into better metrics and examples.</li>
+<li><a href="https://arxiv.org/abs/2504.21798">SWE-smith</a>. A clear, complete example of building tasks by breaking working code. It is on the list for Lecture 12.</li>
+<li><a href="https://aclanthology.org/2024.emnlp-main.54/">Large Language Models for Data Annotation and Synthesis</a>. A survey, useful for finding methods to label or generate data.</li>
+</ul>
+</main>
+<div class="turn"><a href="harbor.html">Harbor by Hand</a><a href="12.html">Lecture 12: Data Selection and Quality</a></div>
+</body>
+</html>

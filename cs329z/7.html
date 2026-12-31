@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lecture 7: Agent Memory</title>
+<meta name="description" content="CS 329Z notes. Lecture 7: Agent Memory.">
+<script src="assets/page.js"></script>
+<link rel="stylesheet" href="assets/page.css">
+</head>
+<body>
+<header id="top">
+<p class="course"><a href="index.html">CS 329Z study notes</a><span><a href="https://web.stanford.edu/class/cs329z/slides/lecture07.pdf">Slides</a><a href="https://youtu.be/qh5tP6PBZ6U">Video</a></span></p>
+<h1>Lecture 7: Agent Memory<br>What to Store, Where, and When</h1>
+</header>
+<nav id="contents" data-page="7" aria-label="Contents">
+<a class="top" href="#top">Lecture 7: Agent Memory</a>
+<ol>
+<li><span class="no">1</span><a href="#1">One assistant, three weeks</a></li>
+<li><span class="no">2</span><a href="#2">Four kinds of memory</a></li>
+<li><span class="no">3</span><a href="#3">Three questions for every design</a></li>
+<li><span class="no">4</span><a href="#4">Fetching: which memories go on the desk?</a></li>
+<li><span class="no">5</span><a href="#5">Finding is not using</a></li>
+<li><span class="no">6</span><a href="#6">Four patterns</a></li>
+<li><span class="no">7</span><a href="#7">Working recipe: designing a memory</a></li>
+<li><span class="no">8</span><a href="#8">Does it work?</a></li>
+<li><span class="no">9</span><a href="#9">What the speaker recommends</a></li>
+<li><span class="no">10</span><a href="#10">Common mistakes</a></li>
+<li><span class="no">11</span><a href="#11">Takeaways</a></li>
+<li><span class="no">12</span><a href="#12">Papers for later</a></li>
+</ol>
+<details class="figures" open><summary>Figures</summary><ul><li><a href="#coala">1. The four kinds, in one drawing</a></li><li><a href="#recall">2. What gets fetched?</a></li><li><a href="#memgpt">3. Layers in MemGPT</a></li></ul></details>
+</nav>
+<main>
+<div class="remark note"><p><strong>Big Picture.</strong> <mark>A model starts every call knowing only its weights and the text you send. Everything else it seems to remember was saved somewhere and copied back into the prompt.</mark> Memory is the machinery that does this. The hard part is not saving. It is choosing what to bring back.</p></div>
+
+<div class="remark note"><p><strong>Main notation.</strong></p>
+<div class="scroll"><table>
+<tr><td><i>W</i></td><td>working memory: what the model can see in this call</td></tr>
+<tr><td><i>S</i></td><td>the store: everything saved outside the model</td></tr>
+<tr><td><i>q</i></td><td>the question or task right now</td></tr>
+<tr><td><i>m</i></td><td>one saved memory</td></tr>
+<tr><td><i>k</i></td><td>how many memories are fetched</td></tr>
+<tr><td><i>f</i>, <i>u</i></td><td>chance that the right memory is fetched, and chance that it is then used correctly</td></tr>
+</table></div></div>
+
+<h2 id="1"><span class="no">1</span>One assistant, three weeks</h2>
+<p><strong>Sam’s assistant.</strong> Sam talks to the same assistant for three weeks.</p>
+<ul>
+<li><strong>Week 1.</strong> “I live in Boston.” “I am allergic to gluten.” “I love pasta.”</li>
+<li><strong>Week 2.</strong> Sam shows it how to file a receipt: scan it, then fill in the green form.</li>
+<li><strong>Week 3.</strong> “I moved to Denver.” Then: “What should I cook tonight?”</li>
+</ul>
+<p>With no memory, the assistant suggests pasta made from wheat, asks how receipts work, and sends the parcel to Boston. Each of these is a different kind of loss. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture07.pdf#page=9">slide 9</a>]</span></p>
+<div class="scroll"><table>
+<tr><th>What is lost</th><th>For Sam</th></tr>
+<tr><td>Knowledge</td><td>The allergy</td></tr>
+<tr><td>Procedure</td><td>How to file a receipt</td></tr>
+<tr><td>Progress</td><td>What was already done in this long conversation</td></tr>
+</table></div>
+<p>The third can happen inside a single session. The lecture opens with an agent that was told to suggest emails to delete and wait for approval. It began deleting. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture07.pdf#page=4">slide 4</a>]</span> An instruction from the start of a long session is only as safe as its place in the context.</p>
+
+<h2 id="2"><span class="no">2</span>Four kinds of memory</h2>
+<div class="definition"><p><span class="name">Definition 1 (Working memory and store).</span> <strong>Working memory</strong> <i>W</i> is what the model can see in the current call, in practice its context window. The <strong>store</strong> <i>S</i> is information kept outside the model that can be copied into <i>W</i>.</p></div>
+<p>In words: <i>W</i> is the desk and <i>S</i> is the filing cabinet. <mark>A memory in the cabinet does nothing until it is put on the desk.</mark></p>
+<p>What is in the cabinet can be sorted by content. The names come from psychology. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture07.pdf#page=15">slides 15–20</a>]</span></p>
+<div class="scroll"><table>
+<tr><th>Kind</th><th>What it holds</th><th>For Sam</th></tr>
+<tr><td>Episodic</td><td>What happened, as a log</td><td>The conversation from week 1</td></tr>
+<tr><td>Semantic</td><td>Facts</td><td>“Sam is allergic to gluten”</td></tr>
+<tr><td>Procedural</td><td>How to do something</td><td>The steps for filing a receipt</td></tr>
+</table></div>
+<figure class="pic" id="coala"><figcaption><strong>Figure 1 (The four kinds, in one drawing).</strong> The three long-term memories are at the top. Everything has to pass through working memory before the agent can use it. Note that the model itself counts as procedural memory here.</figcaption>
+<a class="open" href="assets/img/coala.webp"><img src="assets/img/coala.webp" width="1399" height="953" loading="lazy" alt="Three long-term memories at the top: procedural (the model and the agent code), semantic and episodic. Below them a working memory, joined to each by arrows for retrieval and learning. The working memory exchanges actions and observations with people, the physical world and computers."></a>
+<p class="credit">Picture: <a href="https://arxiv.org/abs/2309.02427">Cognitive Architectures for Language Agents</a> (Sumers, Yao, Narasimhan and others, 2023), <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, cropped to panel A. <a href="assets/img/coala.webp">Full size</a></p>
+</figure>
+<p>With working memory that makes four. The same information can move between kinds. “On 3 May Sam said wheat makes me ill” is episodic. “Sam is allergic to gluten” is semantic. Someone, usually a model, has to do that conversion.</p>
+<p>Facts and skills can also sit in the model’s weights, put there by training. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture07.pdf#page=21">slide 21</a>]</span> This lecture is about the other place, because you can change it without training.</p>
+<div class="remark checkpoint"><p><strong>Checkpoint.</strong> Which kind is each: a log of yesterday’s chat, “the office closes at 6”, a script that renames photos, the prompt being read now? Episodic, semantic, procedural, working.</p></div>
+
+<h2 id="3"><span class="no">3</span>Three questions for every design</h2>
+<p>Any memory system answers three questions. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture07.pdf#page=24">slides 24–28</a>]</span></p>
+<ol>
+<li><strong>What</strong> is stored? Raw logs, facts, procedures, or all three.</li>
+<li><strong>When</strong> is it stored and fetched? When the agent decides to, with a tool. Or automatically, on every message or in the background.</li>
+<li><strong>How</strong> is it kept? There are three common choices.</li>
+</ol>
+<div class="scroll"><table>
+<tr><th>How</th><th>Finding something</th><th>Good for</th></tr>
+<tr><td>Files</td><td><code>ls</code>, <code>grep</code>, open the file</td><td>Notes and skills that an agent and a person both read</td></tr>
+<tr><td>Database</td><td>By meaning (vectors), by exact word (BM25), or by date and type (SQL)</td><td>Many short memories</td></tr>
+<tr><td>Knowledge graph</td><td>Follow lines between people and things</td><td>Relations that change, such as “lives in, since May”</td></tr>
+</table></div>
+<p><strong>Back to Sam.</strong> The receipt steps suit a file. The hundreds of small facts suit a database. “Lived in Boston until May, in Denver since” is easiest in a graph, or in a database row with dates.</p>
+
+<h2 id="4"><span class="no">4</span>Fetching: which memories go on the desk?</h2>
+<p>The question is “What should I cook tonight?”, and there is room for one memory. The obvious rule is to fetch what is most <em>similar</em> to the question. That gives “I love pasta”, and Sam gets ill. Similarity is not enough, so we add two more reasons to pick a memory.</p>
+<div class="definition"><p><span class="name">Definition 2 (Memory score).</span> For a question <i>q</i> and a memory <i>m</i>, with each part scaled to lie between 0 and 1,</p>
+<p class="eq">score(<i>m</i>, <i>q</i>) = recency(<i>m</i>) + importance(<i>m</i>) + relevance(<i>m</i>, <i>q</i>)</p></div>
+<p>In words: <mark>prefer memories that are fresh, that matter, and that fit the question.</mark> Only relevance depends on <i>q</i>. Recency falls with time. Importance is judged once, when the memory is saved. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture07.pdf#page=53">slides 53–56</a>]</span></p>
+<div class="result"><p><strong>Worked example.</strong> Score three of Sam’s memories for “What should I cook tonight?”</p>
+<div class="scroll"><table>
+<tr><th>Memory</th><th>Recency + importance + relevance</th><th>Score</th></tr>
+<tr><td>“I love pasta”</td><td>0.2 + 0.4 + 0.9</td><td>1.5</td></tr>
+<tr><td>“I am allergic to gluten”</td><td>0.4 + 1.0 + 0.8</td><td>2.2</td></tr>
+<tr><td>“It is raining today”</td><td>1.0 + 0.1 + 0.1</td><td>1.2</td></tr>
+</table></div>
+<p>By relevance alone, pasta wins 0.9 to 0.8. With all three parts, the allergy wins 2.2 to 1.5. Its importance made the difference.</p></div>
+<p>Now try other questions, and other sizes of desk.</p>
+<figure class="live" id="recall"><figcaption><strong>Figure 2 (What gets fetched?).</strong> Pick a question and a rule, and set how many memories fit. Fetched memories are in full colour. The numbers are made up, and only relevance changes with the question.</figcaption>
+<div class="steps js-only" id="recall-q" role="group" aria-label="Question"><button type="button" value="0" aria-pressed="true">Cook tonight?</button><button type="button" value="1" aria-pressed="false">Parcel address?</button><button type="button" value="2" aria-pressed="false">File a receipt?</button></div>
+<div class="steps js-only" id="recall-r" role="group" aria-label="Rule"><button type="button" value="0" aria-pressed="true">Relevance only</button><button type="button" value="1" aria-pressed="false">All three</button></div>
+<div class="slide js-only"><label for="recall-k">Fetch <i>k</i> = <output id="recall-out">1</output></label><input type="range" id="recall-k" min="1" max="4" value="1"></div>
+<svg id="recall-svg" class="plain" viewBox="0 0 640 372" role="img" aria-label="Six memories ranked by score, with the fetched ones highlighted"></svg>
+<p id="recall-say" class="js-only" role="status" style="min-height:3.2em;margin:.6rem 0 0"></p>
+<p class="general"><strong>In general.</strong> Relevance finds what the question mentions. Recency settles old against new, and importance brings up what the question should have mentioned.</p>
+</figure>
+<div class="remark checkpoint"><p><strong>Checkpoint.</strong> For the parcel, relevance alone fetches “I live in Boston”. Which part of the score saves you? Recency: Denver is newer. But both facts are still in the store. We will fix that properly in Pattern 4.</p></div>
+
+<h2 id="5"><span class="no">5</span>Finding is not using</h2>
+<p>It is tempting to fetch more, so that the right memory is surely there. Let us see what that does to the answer.</p>
+<div class="result"><p><strong>Result 1 (Right memory, right answer).</strong> Suppose that a question can be answered only with one particular memory. It is fetched with chance <i>f</i>, and when it is there the model uses it correctly with chance <i>u</i>. Then</p>
+<p class="eq"><i>P</i>(correct) = <i>f</i> × <i>u</i></p></div>
+<p><strong>Why.</strong> Both must happen: first the memory is fetched, then, given that, it is used. Multiply the two chances.</p>
+<p><strong>Plug in.</strong></p>
+<ul>
+<li>Fetch 5: <i>f</i> = 0.60 and <i>u</i> = 0.80. Correct: 0.60 × 0.80 = 0.48.</li>
+<li>Fetch 50: <i>f</i> = 0.90, but the right one hides among 49 others, so <i>u</i> = 0.50. Correct: 0.90 × 0.50 = 0.45.</li>
+</ul>
+<p>Fetching improved a lot and the answers got slightly worse. <mark>When you tune <i>k</i>, watch the answers, not only the fetching.</mark> The lecture shows a real test like this: fetching improved a lot, and the answers hardly moved. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture07.pdf#page=73">slide 73</a>]</span></p>
+
+<h2 id="6"><span class="no">6</span>Four patterns</h2>
+<p>Most memory systems are built from four ideas. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture07.pdf#page=29">slide 29</a>]</span> Each one fixes something for Sam, and each has a price.</p>
+
+<h3>Pattern 1: save what worked</h3>
+<p>When the agent solves a task, keep the solution as a <em>skill</em>. After week 2 it saves the receipt steps, with the details replaced by blanks: “scan {receipt}, open the green form, enter {amount}”. The next receipt starts from there. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture07.pdf#page=31">slides 31–40</a>]</span></p>
+<p><strong>The price:</strong> skills go stale. When the green form becomes a website, the saved steps fail. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture07.pdf#page=41">slide 41</a>]</span></p>
+
+<h3>Pattern 2: layers</h3>
+<p>A computer has a small fast memory and a large slow disk, and moves data between them. An agent can do the same. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture07.pdf#page=43">slides 43–47</a>]</span></p>
+<ul>
+<li><strong>On the desk:</strong> fixed instructions, a short block of key facts, and the latest messages.</li>
+<li><strong>In the cabinet:</strong> every past message, and a searchable store of notes.</li>
+</ul>
+<p>The model moves things itself, with tools to write, replace and search. When the context is nearly full, it is warned, and it saves what matters before old messages drop out. When Sam says “I moved to Denver”, it replaces one line in the key facts.</p>
+<figure class="pic" id="memgpt"><figcaption><strong>Figure 3 (Layers in MemGPT).</strong> The top row is the desk. The model may rewrite the orange block, and old messages leave the blue queue when it is full. The two drums below are the cabinet, and the model reaches them only through functions.</figcaption>
+<a class="open" href="assets/img/memgpt.webp"><img src="assets/img/memgpt.webp" width="869" height="336" loading="lazy" alt="The context window holds fixed system instructions, a working context the model can edit, and a queue of recent messages. Outside it are archival storage and recall storage. Functions and a queue manager move text between them."></a>
+<p class="credit">Picture: <a href="https://arxiv.org/abs/2310.08560">MemGPT</a> (Packer, Wooders, Lin and others, 2023), <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. <a href="assets/img/memgpt.webp">Full size</a></p>
+</figure>
+<p><strong>The price:</strong> the model spends steps on housekeeping, and can do it badly.</p>
+<div class="remark intuition"><p><strong>Intuition.</strong> Why keep the allergy in the key facts, when the whole conversation is already in the cabinet? Because you only search for what you know you have forgotten. The model will not look up an allergy it does not suspect.</p></div>
+
+<h3>Pattern 3: think before storing</h3>
+<div class="definition"><p><span class="name">Definition 3 (Reflection on memory).</span> Turning many stored events into a few conclusions, and storing the conclusions as new memories.</p></div>
+<p>Ten evenings of “something quick, please” become “Sam prefers meals under 20 minutes”. That is shorter, and it is easier to find.</p>
+<p><strong>The price:</strong> a wrong conclusion is stored as if it were a fact, and later conclusions build on it. Keep the events as well, so that you can check.</p>
+
+<h3>Pattern 4: look after the store</h3>
+<div class="definition"><p><span class="name">Definition 4 (Memory maintenance).</span> Work done on memories after they are saved: merging repeats, correcting old facts, linking related ones, and deleting.</p></div>
+<p>When a new fact arrives, fetch the similar ones and choose one of four actions. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture07.pdf#page=64">slide 64</a>]</span></p>
+<div class="scroll"><table>
+<tr><th>Sam says</th><th>Already stored</th><th>Action</th></tr>
+<tr><td>“My sister is called Ana.”</td><td>Nothing similar</td><td>Add</td></tr>
+<tr><td>“I moved to Denver.”</td><td>Lives in Boston</td><td>Update</td></tr>
+<tr><td>“Forget my old phone number.”</td><td>The number</td><td>Delete</td></tr>
+<tr><td>“As I said, no gluten.”</td><td>Allergic to gluten</td><td>Do nothing</td></tr>
+</table></div>
+<p>This can happen at once, or while the agent is idle. The lecture calls the second <em>sleep-time compute</em>: a background process tidies up and works out likely conclusions in advance. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture07.pdf#page=58">slides 58–60</a>]</span></p>
+<p><strong>The price:</strong> each action is a model’s decision. A wrong update destroys the only correct copy, unless the raw log is kept.</p>
+<p>The four fit together. <mark>A good default is to keep the raw log, build facts and skills on top of it, and be able to rebuild them.</mark></p>
+
+<h2 id="7"><span class="no">7</span>Working recipe: designing a memory</h2>
+<ol>
+<li><strong>List the failures.</strong> What does the agent forget now, and what does it cost?</li>
+<li><strong>Sort them</strong> into facts, events and procedures.</li>
+<li><strong>Put the few that always matter in the prompt.</strong> No search needed.</li>
+<li><strong>Store the rest</strong> in the simplest thing that works, often files. Keep the raw log.</li>
+<li><strong>Choose how to fetch,</strong> and measure <i>f</i> and <i>u</i> separately.</li>
+<li><strong>Decide how things change:</strong> who updates, who deletes, and what the user can see and remove.</li>
+</ol>
+<div class="result"><p><strong>Worked example.</strong> A coding agent works in the same project every day. It keeps running the wrong test command, and it repeats a fix that failed last week.</p>
+<ul>
+<li><strong>Sort.</strong> The test command is a fact. The failed fix is an event.</li>
+<li><strong>Always in the prompt.</strong> The test command, in a short project file. It is one line and it is needed every day.</li>
+<li><strong>Stored.</strong> A log with one entry per attempt: what was tried, and what happened.</li>
+<li><strong>Fetched.</strong> Before a fix, search the log for the name of the file. Exact words suit file names better than meaning.</li>
+<li><strong>Changing.</strong> When the test command fails, the agent proposes a new line, and a person approves it.</li>
+</ul>
+<p>No vector database was needed.</p></div>
+
+<h2 id="8"><span class="no">8</span>Does it work?</h2>
+<p>A good memory test is realistic, long, hard, and has answers that can be checked. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture07.pdf#page=68">slide 68</a>]</span> The first tests asked questions about long chats. Newer ones give an agent a chain of tasks in which early results decide later ones. That is closer to real use, and scores there are still low. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture07.pdf#page=69">slides 69–94</a>]</span></p>
+<p>Three problems are open. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture07.pdf#page=96">slides 96–100</a>]</span></p>
+<ul>
+<li><strong>What to forget.</strong> When you save something, you do not know whether it will matter. Was “I could eat a horse” a preference or a joke?</li>
+<li><strong>Trust.</strong> If an attacker gets one sentence into the store, it can steer the agent weeks later. Stored details can also leak to the wrong person.</li>
+<li><strong>Overuse.</strong> Given a memory, models like to use it. Sam asks about the weather and hears about gluten.</li>
+</ul>
+<div class="remark warning"><p><strong>Warning.</strong> A memory is text that somebody wrote. It deserves no more trust than its source. Text copied from a web page into memory is still text from a web page.</p></div>
+
+<h2 id="9"><span class="no">9</span>What the speaker recommends</h2>
+<p>These are Michael Ryan’s opinions. They come with a warning: each paper argues that its own system is best.</p>
+<ul class="advice">
+<li><strong>Start with files.</strong> If you can get away with a plain file system, use it, and let the model run the show. It will be slower than a database, because the model has to run commands to find things. <span class="src">[<a href="https://youtu.be/qh5tP6PBZ6U?t=1665">video 27:45</a>]</span></li>
+<li><strong>Do not set memory against RAG.</strong> Search is often what a memory system is made of. <span class="src">[<a href="https://youtu.be/qh5tP6PBZ6U?t=817">video 13:37</a>]</span></li>
+<li><strong>Do not wait for longer contexts to solve this.</strong> Ryan does not expect memory to go away in the next five years. Models are still poor at finding one fact in a very long text. <span class="src">[<a href="https://youtu.be/qh5tP6PBZ6U?t=878">video 14:38</a>]</span></li>
+<li><strong>Put facts in the context, and train skills.</strong> A small set of facts belongs in the prompt or the store, because a model needs thousands of documents to learn facts by training. A skill is different. If you have a good environment to practise in, training can be worth it. <span class="src">[<a href="https://youtu.be/qh5tP6PBZ6U?t=1174">video 19:34</a>]</span></li>
+<li><strong>Expect saved procedures to go out of date.</strong> The early skill systems have no good answer when the world changes. <span class="src">[<a href="https://youtu.be/qh5tP6PBZ6U?t=2606">video 43:26</a>]</span></li>
+</ul>
+
+<h2 id="10"><span class="no">10</span>Common mistakes</h2>
+<ul>
+<li><strong>Using a long context as the memory.</strong> It ends with the session and costs money on every call. <em>Instead:</em> save outside, and fetch.</li>
+<li><strong>Only ever adding.</strong> Boston and Denver sit side by side. <em>Instead:</em> compare with what is there and update.</li>
+<li><strong>Storing only summaries.</strong> A mistake can never be corrected. <em>Instead:</em> keep the raw log too.</li>
+<li><strong>Blaming the search for every wrong answer.</strong> <em>Instead:</em> look first whether the right memory was in the prompt.</li>
+</ul>
+
+<h2 id="11"><span class="no">11</span>Takeaways</h2>
+<ul>
+<li>A model remembers nothing between calls. <strong>Memory</strong> is saving text and copying it back.</li>
+<li>Stored memory is <strong>episodic</strong> (events), <strong>semantic</strong> (facts) or <strong>procedural</strong> (skills). It works only once it is in <strong>working memory</strong>.</li>
+<li>Fetch by <strong>recency, importance and relevance</strong>, not by similarity alone.</li>
+<li>Being correct needs the memory to be <strong>found and used</strong>: <i>f</i> × <i>u</i>.</li>
+<li>The four patterns are <strong>save skills, use layers, reflect, maintain</strong>. Keep the raw log under all of them.</li>
+</ul>
+
+<h2 id="12"><span class="no">12</span>Papers for later</h2>
+<p>These are the readings behind this lecture. What each one shows, and why it matters here, will be added later.</p>
+<ul>
+<li><a href="https://arxiv.org/abs/2310.08560">MemGPT</a></li>
+<li><a href="https://arxiv.org/abs/2304.03442">Generative Agents</a></li>
+<li><a href="https://arxiv.org/abs/2309.02427">Cognitive Architectures for Language Agents</a></li>
+</ul>
+<p class="sources"><strong>Sources.</strong> The kinds, the patterns and the score are from the lecture. Sam, Result 1 with its numbers, and the coding agent are my additions.</p>
+</main>
+<div class="turn"><a href="6.html">Lecture 6: Agent Design Patterns</a><a href="8.html">Lecture 8: Multi-Agent Systems</a></div>
+<script>
+(() => {
+// Shared by every interactive figure. A scene is a pure function of its state; only the state is tweened,
+// so a new target can interrupt a move halfway.
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const $ = (id) => document.getElementById(id);
+const smooth = (u) => { const g = (x) => 1 / (1 + Math.exp(-10 * (x - 0.5))); return (g(u) - g(0)) / (g(1) - g(0)); };
+function mix(a, b, u) {
+  if (typeof b === 'number') return typeof a === 'number' ? a + (b - a) * u : b;
+  if (Array.isArray(b)) return b.map((v, i) => mix(a[i], v, u));
+  if (b && typeof b === 'object') return Object.fromEntries(Object.keys(b).map((k) => [k, mix(a[k], b[k], u)]));
+  return b;
+}
+function scene(draw, start) {
+  let now = start, frame = 0;
+  return (to, ms = 900) => {
+    cancelAnimationFrame(frame);
+    if (still.matches || !ms) { draw(now = to); return; }
+    const from = now, t0 = performance.now();
+    const tick = (t) => {
+      const u = Math.min(1, Math.max(0, (t - t0) / ms));
+      draw(now = u === 1 ? to : mix(from, to, smooth(u)));
+      if (u < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+  };
+}
+function tabs(list, onPick) {
+  const all = [...list.querySelectorAll('[role="tab"]')];
+  const pick = (tab, focus) => {
+    all.forEach((t) => { const on = t === tab; t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; $(t.getAttribute('aria-controls')).hidden = !on; });
+    if (focus) tab.focus();
+    onPick(all.indexOf(tab));
+  };
+  all.forEach((t, i) => {
+    t.addEventListener('click', () => pick(t));
+    t.addEventListener('keydown', (e) => {
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault(); pick(all[(to + all.length) % all.length], true);
+    });
+  });
+  pick(all[0]);
+}
+// Buttons that swap the example inside one figure. Text for one example is marked data-case, with the button's value.
+function examples(group, onPick) {
+  const buttons = [...group.querySelectorAll('button')], cases = group.closest('figure').querySelectorAll('[data-case]');
+  buttons.forEach((b) => b.addEventListener('click', () => {
+    buttons.forEach((o) => o.setAttribute('aria-pressed', o === b));
+    cases.forEach((c) => { c.hidden = c.dataset.case !== b.value; });
+    onPick(+b.value);
+  }));
+}
+
+// [text, recency, importance, relevance to each of the three questions]
+const MEM = [
+  ['I love pasta', 0.2, 0.4, [0.9, 0, 0]],
+  ['I am allergic to gluten', 0.4, 1, [0.8, 0, 0]],
+  ['It is raining today', 1, 0.1, [0.1, 0.1, 0]],
+  ['I live in Boston', 0.1, 0.6, [0.1, 0.8, 0.1]],
+  ['I moved to Denver', 0.6, 0.6, [0.1, 0.7, 0.1]],
+  ['Receipts: use the green form', 0.3, 0.6, [0, 0.1, 0.9]],
+];
+const SAY = [
+  [['Pasta, and nothing about gluten. The answer could make Sam ill.', 'Now the allergy is there too. The model has to notice it.', 'Pasta and the allergy are both there, along with memories that do not help.'],
+    ['The allergy comes first. The model can suggest something safe.', 'The allergy and the pasta: something like gluten-free pasta.', 'The allergy and the pasta lead, followed by memories that do not help.']],
+  [['The old address. Boston matches the question slightly better.', 'Both addresses. Nothing says which one is current.', 'Both addresses, along with memories that do not help.'],
+    ['The new address, because it is more recent.', 'Both addresses, with the current one first.', 'Both addresses, along with memories that do not help.']],
+  [['The saved steps. Relevance is enough when only one memory fits.', 'The saved steps, and one memory that does not help.', 'The saved steps, and more memories that do not help.'],
+    ['The saved steps. All three parts agree with relevance here.', 'The saved steps, and one memory that does not help.', 'The saved steps, and more memories that do not help.']],
+];
+let ask = 0, rule = 0;
+const svg = $('recall-svg');
+const PARTS = [['g3', 'recency'], ['g2', 'importance'], ['g1', 'relevance']];
+const draw = ({ rows }) => {
+  svg.innerHTML = PARTS.map(([c, n], i) => (rule || i === 2) ? `<rect x="${rule ? 236 + i * 138 : 236}" y="3" width="18" height="18" class="${c}"/><text class="small" x="${rule ? 260 + i * 138 : 260}" y="19">${n}</text>` : '').join('')
+    + rows.map(({ y, parts, on }, i) => {
+      let x = 290; const total = parts.reduce((a, b) => a + b, 0);
+      const bars = parts.map((v, j) => { const w = v * 125, r = `<rect x="${x}" y="${y}" width="${w}" height="30" class="${PARTS[j][0]}"/>`; x += w; return r; }).join('');
+      return `<g opacity="${on}"><text class="small" x="0" y="${y + 22}">${MEM[i][0]}</text>${bars}<text class="small" x="${x + 8}" y="${y + 22}">${total.toFixed(1)}</text></g>`;
+    }).join('');
+};
+const state = () => {
+  const parts = MEM.map(([, r, i, q]) => (rule ? [r, i, q[ask]] : [0, 0, q[ask]])), sum = (p) => p.reduce((a, b) => a + b, 0);
+  const order = MEM.map((_, i) => i).sort((a, b) => sum(parts[b]) - sum(parts[a]) || a - b), k = +$('recall-k').value;
+  return { rows: MEM.map((_, i) => { const place = order.indexOf(i); return { y: 48 + place * 54, parts: parts[i], on: place < k ? 1 : 0.45 }; }) };
+};
+const go = scene(draw, state());
+const update = (ms) => { const k = +$('recall-k').value; $('recall-out').textContent = k; $('recall-say').textContent = SAY[ask][rule][Math.min(k, 3) - 1]; go(state(), ms); };
+examples($('recall-q'), (v) => { ask = v; update(500); });
+examples($('recall-r'), (v) => { rule = v; update(500); });
+$('recall-k').addEventListener('input', () => update(250));
+update(0);
+
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lecture 4: Tool Use and Function Calling</title>
+<meta name="description" content="CS 329Z notes. Lecture 4: Tool Use and Function Calling.">
+<script src="assets/page.js"></script>
+<link rel="stylesheet" href="assets/page.css">
+</head>
+<body>
+<header id="top">
+<p class="course"><a href="index.html">CS 329Z study notes</a><span><a href="https://web.stanford.edu/class/cs329z/slides/lecture04.pdf">Slides</a><a href="https://youtu.be/s0S38lz6O7M">Video</a></span></p>
+<h1>Lecture 4: Tool Use and Function Calling<br>Schemas, MCP, and Testing Tool Calls</h1>
+</header>
+<nav id="contents" data-page="4" aria-label="Contents">
+<a class="top" href="#top">Lecture 4: Tool Use and Function Calling</a>
+<ol>
+<li><span class="no">1</span><a href="#1">Why a model needs tools</a></li>
+<li><span class="no">2</span><a href="#2">What a tool call is</a></li>
+<li><span class="no">3</span><a href="#3">Teaching a model to call tools</a></li>
+<li><span class="no">4</span><a href="#4">When there are thousands of tools</a></li>
+<li><span class="no">5</span><a href="#5">Describing tools instead of retraining</a></li>
+<li><span class="no">6</span><a href="#6">Testing tool use</a></li>
+<li><span class="no">7</span><a href="#7">How it goes wrong</a></li>
+<li><span class="no">8</span><a href="#8">Common mistakes</a></li>
+<li><span class="no">9</span><a href="#9">Read next</a></li>
+</ol>
+</nav>
+<main>
+<p>A model on its own can only produce text. Tools let it calculate, look things up and change things in the world. This lecture explains what a tool call really is, how models learned to make them, how tools are described so that any model can use them, and how to test whether an agent uses them well.</p>
+
+<h2 id="1"><span class="no">1</span>Why a model needs tools</h2>
+<p>There are three kinds of gap. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture04.pdf#page=17">slide 17</a>]</span></p>
+<ul>
+<li><strong>Things it computes badly.</strong> In one study, GPT-4 without tools multiplied two-digit numbers almost perfectly, got 59% on three-digit pairs and 4% on four-digit pairs. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture04.pdf#page=16">slide 16</a>]</span></li>
+<li><strong>Things it never saw.</strong> News after training, rare facts, your private data.</li>
+<li><strong>Things it cannot reach.</strong> A database, a browser, the current time.</li>
+</ul>
+<p><mark>Use a tool when the answer can be computed, looked up or changed exactly.</mark></p>
+
+<h2 id="2"><span class="no">2</span>What a tool call is</h2>
+<div class="definition"><p><span class="name">Definition (Tool).</span> A function that runs outside the model. The model writes the function’s name and its inputs, another program runs it, and the result goes back to the model as text.</p></div>
+<p>The program in the middle is the <em>harness</em>, the code around the model. First it shows the model a <em>schema</em>, a description of the function and its inputs: <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture04.pdf#page=50">slide 50</a>]</span></p>
+<pre><code>{"name": "get_weather",
+ "description": "Current weather",
+ "parameters": {
+   "type": "object",
+   "properties": {"city": {"type": "string"}},
+   "required": ["city"]}}</code></pre>
+<p>When someone asks about the weather at Stanford, the model replies with a request, not an answer:</p>
+<pre><code>{"name": "get_weather", "arguments": {"city": "Stanford"}}</code></pre>
+<p>The harness checks that the name exists and the inputs fit the schema. It runs the function and adds the result to the conversation. The model reads it and writes a normal reply, or asks for another call.</p>
+<p><mark>The model asks. The harness decides whether to run it.</mark> That gap is where you put checks, permissions and limits.</p>
+
+<h2 id="3"><span class="no">3</span>Teaching a model to call tools</h2>
+<p>Labelling by hand where a tool call belongs is slow. Toolformer (2023) let the model label its own data. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture04.pdf#page=22">slides 22–29</a>]</span></p>
+<ol>
+<li>Show the model a few examples, and have it insert possible calls into ordinary text.</li>
+<li>Run those calls.</li>
+<li>Keep a call only if its result makes the <em>next words of the text</em> easier to predict.</li>
+<li>Train the model on the text with the surviving calls.</li>
+</ol>
+<div class="result"><p><strong>Worked example.</strong> The text is “Pittsburgh is known as the Steel City”. The candidate call asks a question-answering tool what else Pittsburgh is called. The loss measures how surprised the model is by “the Steel City”, so lower is better. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture04.pdf#page=28">slide 28</a>]</span></p>
+<ul>
+<li>With no call, the loss is 2.5.</li>
+<li>With the call but no result, it is 2.1.</li>
+<li>With the call and its result, it is 0.8.</li>
+</ul>
+<p>The better of the first two is 2.1, so the result is worth 2.1 − 0.8 = 1.3. If that is above the chosen threshold, the call stays. A call asking which country Pittsburgh is in would not help with these words, so it is dropped.</p></div>
+<p>The comparison includes the call alone because the question by itself is a hint. Only the <em>answer</em> should earn credit.</p>
+<p>The 6-billion-parameter model improved from 7.7 to 37.7 on average over the maths tests, above the 14.7 of the much larger GPT-3. On question answering it stayed behind GPT-3. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture04.pdf#page=30">slide 30</a>]</span> <mark>Toolformer keeps a call when its result helps predict what comes next.</mark></p>
+
+<h2 id="4"><span class="no">4</span>When there are thousands of tools</h2>
+<p>Toolformer used five kinds of tool. Real services offer thousands, and two problems appear. Their descriptions do not all fit in the prompt, and models make up calls that look right but do not exist.</p>
+<ul>
+<li><strong>ToolLLM</strong> collected 16,464 real web APIs (services that programs can call). It trained a separate retriever that picks a few suitable ones for each request. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture04.pdf#page=37">slides 37–38</a>]</span></li>
+<li><strong>Gorilla</strong> trained a model on 1,645 machine-learning APIs. Some training prompts included retrieved documentation, and some of that documentation was wrong, so the model learned not to trust it blindly. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture04.pdf#page=40">slides 40–42</a>]</span></li>
+</ul>
+<p>Gorilla also needed a way to count made-up calls. It turned each call into a tree of its parts (an <em>abstract syntax tree</em>) and checked whether that tree matches a real API in the collection. If nothing matches, the call was invented. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture04.pdf#page=43">slides 43–44</a>]</span></p>
+<p><mark>With many tools, choosing the right one is a search problem.</mark> The methods from Lecture 3 apply.</p>
+
+<h2 id="5"><span class="no">5</span>Describing tools instead of retraining</h2>
+<p>Training a model on every new API does not scale. Instead, describe each tool in a standard form and let the model read it while it works. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture04.pdf#page=47">slides 47–54</a>]</span></p>
+<div class="scroll"><table>
+<tr><th>Interface</th><th>How it works</th><th>Limit</th></tr>
+<tr><td>REST API</td><td>Web addresses plus documentation for programmers</td><td>The model must read the docs and write each request</td></tr>
+<tr><td>Function calling</td><td>One JSON schema per tool, and the model fills in the inputs</td><td>The tool code lives in one app and is rewritten for the next</td></tr>
+<tr><td>MCP</td><td>A shared protocol. Any MCP app can use any MCP server</td><td>You must decide which servers to trust</td></tr>
+</table></div>
+<div class="definition"><p><span class="name">Definition (Model Context Protocol, MCP).</span> A standard way for AI applications to connect to outside tools and data. The application is the <em>host</em>. It runs one <em>client</em> per connection, and each client talks to a <em>server</em> that offers tools.</p></div>
+<p>Two messages do most of the work. <code>tools/list</code> asks a server what it offers, and it returns names, descriptions and schemas. <code>tools/call</code> runs one tool with given inputs. Because the list is fetched while the app is running, a server can add a tool without any change to the app.</p>
+<p>MCP does not replace function calling. The host takes the list from the server and shows it to the model as schemas. <mark>Function calling connects a model to a harness. MCP connects the harness to tools that others wrote.</mark></p>
+<p>Two separate permissions are involved. The agent needs one to use the server, and the server needs another to use the service behind it. Keep the second one on the server, where the model never sees it. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture04.pdf#page=56">slide 56</a>]</span> The MCP specification also says that a person should be able to refuse a tool call.</p>
+
+<h2 id="6"><span class="no">6</span>Testing tool use</h2>
+<p>Benchmarks differ in how much of the job they cover. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture04.pdf#page=58">slides 58–66</a>]</span></p>
+<div class="scroll"><table>
+<tr><th>Benchmark</th><th>What it tests</th><th>How it is scored</th></tr>
+<tr><td>BFCL</td><td>Picking a function and its inputs, several at once, or none</td><td>Compares the call’s structure, runs it, or checks the final state</td></tr>
+<tr><td>ToolBench</td><td>Chains of calls across real web APIs</td><td>An automatic evaluator, ToolEval</td></tr>
+<tr><td>τ-bench</td><td>A conversation with a simulated customer, under company rules</td><td>Compares the final database with the correct one</td></tr>
+</table></div>
+<p>“None” is an important case. If the only tool is <code>add</code> and the user wants a product, the right move is to say so. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture04.pdf#page=60">slide 60</a>]</span></p>
+<p>τ-bench shows how far a good single call is from a good agent. When it came out, GPT-4o finished fewer than half of the tasks. In the retail setting, it succeeded on all of eight attempts at a task less than 25% of the time. That second measure is called pass^8. <mark>A correct call is not yet a finished task, and one success is not yet reliability.</mark></p>
+
+<h2 id="7"><span class="no">7</span>How it goes wrong</h2>
+<div class="scroll"><table>
+<tr><th>Level</th><th>Typical failure</th><th>What helps</th></tr>
+<tr><td>One call</td><td>Wrong tool, made-up input, or a tool that does not exist</td><td>Fewer tools, clear descriptions, strict schemas</td></tr>
+<tr><td>A chain</td><td>Skips a needed step, or repeats a failing call</td><td>Error messages that say what to do next, and a retry limit</td></tr>
+<tr><td>A conversation</td><td>Breaks a rule, or guesses instead of asking</td><td>Enforce the rules in code, and confirm risky actions</td></tr>
+</table></div>
+<p>The failures come from the lecture. <span class="src">[<a href="https://web.stanford.edu/class/cs329z/slides/lecture04.pdf#page=67">slide 67</a>]</span> The remedies are my suggestions.</p>
+
+<h2 id="8"><span class="no">8</span>Common mistakes</h2>
+<ul>
+<li><strong>Taking a valid call for a correct one.</strong> <code>{"city": "Paris"}</code> fits the schema even if the user meant Paris, Texas.</li>
+<li><strong>Writing descriptions for yourself.</strong> The model sees only the schema and its description, so say when to use the tool and which units it expects.</li>
+<li><strong>Putting a rule only in the prompt.</strong> If a refund over a limit must never happen, the refund function should refuse it.</li>
+</ul>
+
+<h2 id="9"><span class="no">9</span>Read next</h2>
+<ul>
+<li><a href="https://arxiv.org/abs/2302.04761">Toolformer</a>. Read this one first. The filtering idea is simple, and the paper has many examples of calls that were kept and dropped.</li>
+<li><a href="https://modelcontextprotocol.io/specification/2025-06-18">Model Context Protocol specification</a>. Read the overview and the page on tools to see the exact messages.</li>
+<li><a href="https://arxiv.org/abs/2305.15334">Gorilla</a>. Covers made-up API calls and how to measure them.</li>
+</ul>
+</main>
+<div class="turn"><a href="3.html">Lecture 3: Retrieval-Augmented Generation</a><a href="5.html">Lecture 5: Frameworks and Orchestration</a></div>
+</body>
+</html>

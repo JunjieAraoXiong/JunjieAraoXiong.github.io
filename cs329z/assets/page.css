@@ -1,0 +1,185 @@
+@font-face{font-family:"NewCM";font-weight:400;font-style:normal;font-display:swap;src:url(newcm-regular.woff2) format("woff2")}
+@font-face{font-family:"NewCM";font-weight:700;font-style:normal;font-display:swap;src:url(newcm-bold.woff2) format("woff2")}
+@font-face{font-family:"NewCM";font-weight:400;font-style:italic;font-display:swap;src:url(newcm-italic.woff2) format("woff2")}
+/* A lecture note set like a maths text: white page, one readable column, ink, and two colours used only inside figures. A blue box holds a definition, a highlighter marks the line to remember, and a filled cream box holds a figure with its drawing on white. */
+:root {
+  --paper: #fff; --ink: #1a1a1a; --quiet: #5c5c5c; --rule: #d4d4d4; --link: #1d4f8c;
+  --one: #1f5fa8; --two: #b8442f; --three: #3b7a57; --none: #c3c3c3;
+  --yellow: #ffec80; --blue: #cbe3fb; --box: #faf3e0;
+  --text: "NewCM", "Latin Modern Roman", "CMU Serif", Georgia, serif;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { overflow-x: clip; scroll-padding-top: 1.5rem; -webkit-text-size-adjust: 100%; }
+body { margin: 0 auto; padding: 3.5rem 1.25rem 6rem; max-width: 42.5rem; background: var(--paper); color: var(--ink); font: 1.25rem/1.55 var(--text); overflow-x: clip; text-rendering: optimizeLegibility; }
+.katex { font-size: 1.03em; white-space: nowrap; } /* never cut an inline formula across two lines */
+p { margin: 0 0 .9em; text-wrap: pretty; }
+a { color: var(--link); text-underline-offset: .18em; text-decoration-thickness: 1px; }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 3px; }
+
+header { margin-bottom: 2.25rem; }
+.course { display: flex; justify-content: space-between; gap: 1rem; margin: 0 0 2.5rem; padding-bottom: .5rem; border-bottom: 1px solid var(--rule); font-size: 1rem; color: var(--quiet); }
+h1 { margin: 0; text-align: center; font-size: 2rem; line-height: 1.25; font-weight: 400; text-wrap: balance; }
+h2 { margin: 3.25rem 0 1rem; font-size: 1.5rem; line-height: 1.3; }
+h3 { margin: 2.25rem 0 .75rem; font-size: 1.25rem; line-height: 1.3; }
+h2 .no, h3 .no { margin-right: .5em; }
+
+nav { margin: 0 0 2.5rem; font-size: 1.0625rem; }
+nav ol { list-style: none; margin: 0; padding: 0; columns: 2; column-gap: 2rem; }
+nav li { break-inside: avoid; padding: .16rem 0 .16rem 1.7rem; text-indent: -1.7rem; line-height: 1.35; }
+nav .no { display: inline-block; width: 1.7rem; text-indent: 0; color: var(--quiet); }
+nav a { color: inherit; text-decoration: none; }
+.figures { margin-top: 1rem; } .figures summary { cursor: pointer; } .figures ul { list-style: none; margin: .4rem 0 0; padding: 0; }
+nav a:hover { color: var(--link); text-decoration: underline; }
+
+.eq { margin: 1.1em 0; overflow-x: auto; overflow-y: hidden; padding: .15em 0; }
+.eq .katex-display { margin: 0; }
+.eq .katex-display > .katex { white-space: nowrap; }
+.centre { text-align: center; }
+
+/* Highlighter: yellow for the line to remember (\hl in the note), blue for the word being defined. */
+mark, .definition .term, .definition:not(:has(.term)) .name { padding: .02em .14em; margin: 0 -.14em; border-radius: .22em .4em .28em .45em; color: inherit; background: linear-gradient(transparent 8%, var(--pen) 14%, var(--pen) 90%, transparent 96%); -webkit-box-decoration-break: clone; box-decoration-break: clone; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+mark { --pen: var(--yellow); } .definition .term, .definition:not(:has(.term)) .name { --pen: var(--blue); }
+
+.claim, .proof, .remark { margin: 1.6rem 0; }
+.theorem > p, .lemma > p, .proposition > p { font-style: italic; }
+.claim > p > .name { font-style: normal; }
+.theorem > p > strong, .lemma > p > strong, .proposition > p > strong { font-style: normal; }
+.result { margin: 1.6rem 0; padding: .9rem 1.25rem; border: 1px solid var(--ink); }
+.result > :first-child { margin-top: 0; } .result > :last-child { margin-bottom: 0; }
+.theorem, .lemma, .proposition { padding: .9rem 1.25rem; border: 1px solid var(--ink); }
+.theorem > :first-child, .lemma > :first-child, .proposition > :first-child { margin-top: 0; }
+.theorem > :last-child, .lemma > :last-child, .proposition > :last-child { margin-bottom: 0; }
+.result :is(.theorem, .lemma, .proposition) { padding: 0; border: 0; }
+.definition { padding: .9rem 1.25rem; border: 1.5px solid var(--one); }
+.definition > :last-child { margin-bottom: 0; }
+.proof { position: relative; }
+.proof > .qed { display: block; width: .62em; height: .62em; margin: -1.98em 0 1.36em auto; border: 1px solid var(--ink); }
+.proof > .eq + .qed, .proof > ol + .qed, .proof > ul + .qed { margin: -.3em 0 0 auto; }
+.remark { padding-left: 1.25rem; border-left: 1px solid var(--rule); }
+.remark > :last-child { margin-bottom: 0; }
+.warning { border-left-color: var(--two); }
+
+ol, ul { margin: 0 0 1em; padding-left: 1.6em; }
+li { margin-bottom: .45em; } li > p { margin-bottom: .4em; }
+.scroll { overflow-x: auto; margin: 0 0 1em; }
+table { border-collapse: collapse; } .scroll td:first-child { white-space: nowrap; } td { padding: .2em 1.4em .2em 0; vertical-align: baseline; text-align: left; }
+code { font-size: .9em; }
+.answers { margin: 1.6rem 0; }
+.answers summary { cursor: pointer; color: var(--link); margin-bottom: .75rem; }
+
+figure { margin: 2.25rem 0; }
+figure img { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+figcaption { margin: .75rem auto 0; max-width: 34rem; text-align: center; font-size: 1.0625rem; line-height: 1.45; color: var(--quiet); }
+
+/* Interactive figures: one cream box as wide as the page, with the caption and controls on it and the drawing on a white panel. */
+.live { margin: 2.25rem -1.25rem; padding: 1.25rem; border-radius: .5rem; background: var(--box); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.live .general { margin: .9rem 0 0; padding-top: .8rem; border-top: 1px solid rgb(0 0 0 / .16); } .live .general:last-child, .live .general + .eq { margin-bottom: 0; } .live .general + .eq { margin-top: .5rem; }
+.live .pick { align-items: baseline; margin-bottom: .1rem; } .live .pick > span { color: var(--quiet); font-size: 1.125rem; }
+.live > svg, .live > .pair, .live > table#poll { border-radius: .3rem; background: var(--paper); }
+.live > svg, .live > .pair { margin-block: .6rem; padding: .75rem; }
+.live > figcaption { max-width: none; margin: 0 0 1.1rem; text-align: left; font-size: 1.125rem; line-height: 1.5; color: var(--ink); }
+.js-only { display: none; } .js .js-only { display: flex; } .js [hidden] { display: none; }
+.steps { flex-wrap: wrap; gap: .35rem 1.6rem; margin-bottom: .6rem; }
+.steps button, .live .again { padding: .5rem 0; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--quiet); font: inherit; font-size: 1.125rem; line-height: 1.2; cursor: pointer; }
+.steps button:hover, .live .again:hover { color: var(--ink); }
+.steps [aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+.live .again { color: var(--link); text-decoration: underline; text-underline-offset: .18em; }
+.live svg { display: block; width: 100%; height: auto; }
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: center; }
+.say { min-height: 7.4rem; margin-top: 1rem; } .say p { margin: 0 0 .4em; } .say .eq { margin: .5em 0; }
+.slide { align-items: center; gap: 1rem; margin: .5rem 0; }
+.slide label { flex: 0 0 auto; min-width: 9.5rem; } .slide input { flex: 1; min-width: 0; height: 2rem; accent-color: var(--ink); }
+output, .live dd { font-variant-numeric: tabular-nums lining-nums; }
+.live dl { display: flex; flex-wrap: wrap; gap: .1rem 2.5rem; margin: .5rem 0 0; } .live dl div { display: flex; gap: .6rem; } .live dt { color: var(--quiet); } .live dd { margin: 0; }
+.live text { font-family: var(--text); fill: var(--ink); font-size: 24px; } .live .small { font-size: 21px; fill: var(--quiet); }
+.live .it { font-style: italic; }
+.live .axis { stroke: #8c8c8c; stroke-width: 1.5; } .live .guide { stroke: #e4e4e4; stroke-width: 1.5; }
+.live .g1 { fill: var(--one); } .live .g2 { fill: var(--two); } .live .g3 { fill: var(--three); } .live .g0 { fill: #fff; stroke: var(--ink); stroke-width: 2; }
+.live .in { fill: #fff; font-size: 20px; } .live .g0 + .in { fill: var(--ink); }
+.live .hit { fill: var(--one); } .live .miss { fill: var(--none); } .live .area { fill: var(--one); }
+.live .ray, .live .arc, .live .curve { fill: none; stroke: var(--ink); stroke-width: 2.5; } .live .arc { stroke-width: 4; } .live .drop { stroke: var(--one); stroke-width: 2.5; }
+.live .run { fill: none; stroke-width: 2.5; stroke-linejoin: round; } .live .run.a { stroke: var(--one); } .live .run.b { stroke: var(--two); }
+.key-a, .key-b { font-weight: 700; } .live .key-a { color: var(--one); } .live .key-b { color: var(--two); }
+
+@media (max-width: 40rem) {
+  body { padding: 1.5rem 1.125rem 4rem; font-size: 1.125rem; }
+  .course { margin-bottom: 1.75rem; } h1 { font-size: 1.625rem; } h2 { font-size: 1.3125rem; margin-top: 2.5rem; } h3 { font-size: 1.125rem; }
+  .live { margin-inline: -1.125rem; padding-inline: 1.125rem; border-radius: 0; } .live > svg, .live > .pair { padding: .4rem; }
+  nav ol { columns: 1; } .pair { grid-template-columns: minmax(0, 1fr); } .remark { padding-left: .9rem; } .result, .definition, .theorem, .lemma, .proposition { padding: .8rem .75rem; }
+  .eq { font-size: .94em; } .say { min-height: 9.5rem; } .slide { flex-wrap: wrap; gap: 0 1rem; } .slide input { flex: 1 0 100%; }
+  .wide text { font-size: 40px; } .wide .small { font-size: 36px; } .steps { gap: .25rem 1.1rem; } .steps button { font-size: 1.0625rem; }
+}
+@media print { nav, .js-only, .js .js-only { display: none; } body { max-width: none; font-size: 11pt; padding: 0; } .live { margin-inline: 0; break-inside: avoid; } details { display: block; } }
+@media (max-width: 22rem) { .katex { white-space: normal; } } /* the narrowest phones: a long formula may break after = */
+
+
+/* Contents sidebar. Like the zoom control, it keeps one size at every zoom level. With scripts off it is a plain list above the text. */
+nav .top { display: none; }
+.contents-button { display: none; }
+@media screen {
+  .js nav { position: fixed; inset: 0 auto 0 0; z-index: 11; width: 17.5em; margin: 0; padding: .25em 1.5em 2em; border: solid var(--paper); border-width: 4em 0 0; overflow-y: auto; overscroll-behavior: contain; font-size: calc(1rem / var(--zoom, 1)); background: var(--paper); }
+  .js:not(.contents-open) nav { display: none; }
+  .js nav ol { columns: 1; }
+  .js nav li { position: relative; margin: 0; padding: .28em 0 .28em 1.9em; text-indent: 0; } .js nav li:not(:has(.no)) { padding-left: 0; }
+  .js nav .no { position: absolute; left: 0; }
+  .js nav ol a { color: var(--quiet); } .js nav ol a:hover { color: var(--link); }
+  .js nav [aria-current] { color: var(--ink); font-weight: 700; } .js nav [aria-current] .no { color: inherit; }
+  .js nav .top { display: block; margin-bottom: .6em; }
+  .js nav .figures { margin: 1.1em 0 0; font-size: 1em; line-height: 1.35; } .js nav .figures ul { margin: .4em 0 0; padding: 0; list-style: none; }
+  .js .contents-button { position: fixed; z-index: 12; top: 1.1em; left: .9em; display: block; width: 2.75em; height: 2.75em; padding: .8em; border: 0; background: var(--paper); color: var(--quiet); font-size: calc(1rem / var(--zoom, 1)); cursor: pointer; }
+  .contents-button:hover { color: var(--link); } .contents-button svg { display: block; width: 100%; } .contents-button path { stroke: currentColor; stroke-width: 1.5; }
+}
+/* Beside the text when there is room. The text stays centred until the sidebar would touch it. */
+@media screen and (min-width: 64rem) { .contents-open body { margin-left: max(calc(17.5rem / var(--zoom, 1)), calc((100% - 42.5rem) / 2)); } }
+/* On a small screen it lies over the page, and its button sits opposite the zoom control. */
+@media screen and (max-width: 63.99rem) {
+  .js nav { max-width: 85vw; padding-top: 1.75em; border-width: 0 0 4.5em; box-shadow: 1px 0 var(--rule); }
+  .js .contents-button { top: auto; bottom: 1em; left: 1em; border: 1px solid var(--rule); }
+}
+
+
+/* Page zoom. The control itself keeps one size at every level. */
+html { scroll-padding-bottom: 4rem; }
+body { overflow-wrap: break-word; }
+.slide label { min-width: min(9.5rem, 100%); }
+body { padding-inline: calc(1.25rem / var(--zoom, 1)); } /* fixed margins, so figures never shrink as the text grows */
+@media (max-width: 40rem) { body { padding-inline: calc(1.125rem / var(--zoom, 1)); } }
+.zoom { position: fixed; right: 1em; bottom: 1em; z-index: 10; display: flex; font-size: calc(1rem / var(--zoom, 1)); background: var(--paper); border: 1px solid var(--rule); }
+.zoom button { min-width: 2.75em; height: 2.75em; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; line-height: 1; font-variant-numeric: tabular-nums lining-nums; cursor: pointer; }
+.zoom .level { min-width: 3.5em; color: var(--quiet); }
+.zoom button:hover { color: var(--link); } .zoom [aria-disabled="true"] { color: var(--rule); cursor: default; }
+@media print { html { font-size: 100% !important; } .zoom { display: none; } }
+
+
+/* CS 329Z additions to the Stat 110 page style. */
+.course span { display: flex; gap: 1.1rem; }
+.src { font-size: 1rem; color: var(--quiet); white-space: nowrap; }
+.src a { color: inherit; }
+pre { margin: 1.2rem 0; padding: .9rem 1.1rem; overflow-x: auto; border: 1px solid var(--rule); font-size: .95rem; line-height: 1.5; }
+code, pre { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; } code { font-size: .82em; } pre code { font-size: 1em; }
+th { padding: .3em 1.4em .3em 0; text-align: left; vertical-align: bottom; border-bottom: 1px solid var(--ink); }
+.scroll table { width: 100%; font-size: 1.125rem; line-height: 1.4; } .scroll td { padding-block: .4em; border-bottom: 1px solid var(--rule); } .scroll td:first-child { white-space: normal; }
+.scroll :is(th, td):last-child { padding-right: 0; }
+.eq { text-align: center; } .eq i { font-style: italic; }
+.questions > li { margin-bottom: 1.1em; } .questions .answers { margin: .35rem 0 0; } .questions .answers summary { margin-bottom: .35rem; }
+.turn { display: flex; justify-content: space-between; gap: 1.5rem; margin-top: 3.5rem; padding-top: .9rem; border-top: 1px solid var(--rule); font-size: 1.0625rem; }
+.turn a:last-child { text-align: right; }
+.live svg.plain { padding: .75rem; }
+@media (max-width: 40rem) { .scroll table { font-size: 1rem; } .course { flex-wrap: wrap; gap: .25rem 1rem; } }
+@media print { .turn { display: none; } }
+.definition { margin-block: 1.6rem; } .scroll { margin-block: 1.3rem; }
+.sheet { margin: .6rem 0; padding: .75rem 1rem; border-radius: .3rem; background: var(--paper); }
+.trace { margin: 0; padding-left: 1.5em; font-size: 1.125rem; line-height: 1.45; } .trace li { margin-bottom: .7em; } .trace li:last-child { margin-bottom: 0; } .trace li::marker { color: var(--quiet); }
+.trace b { display: inline-block; min-width: 3em; font-weight: 400; color: var(--quiet); } .trace .now b { color: var(--one); font-weight: 700; }
+.note table td:first-child { width: 4.5rem; } h3 { scroll-margin-top: 1rem; }
+@media (max-width: 40rem) { .trace { font-size: 1rem; } }
+.sources { font-size: .9rem; color: var(--quiet); }
+.steps button[aria-pressed="true"] { border-bottom-color: var(--ink); color: var(--ink); }
+#front-table { width: 100%; margin: 0; } #front-table input { width: 1.25rem; height: 1.25rem; margin: 0; vertical-align: middle; accent-color: var(--one); }
+@media (max-width: 40rem) { #front-table { font-size: .95rem; } #front-table td, #front-table th { padding-left: .2rem; padding-right: .2rem; } }
+.sheet { overflow-x: auto; }
+/* Pictures from papers and documentation: caption first, like the drawings, then who made it. */
+.pic { margin: 2.25rem 0; } .pic > figcaption { max-width: none; margin: 0 0 1rem; text-align: left; font-size: 1.125rem; line-height: 1.5; color: var(--ink); }
+.pic .open { display: block; } .pic .credit { margin: .7rem 0 0; font-size: .9rem; line-height: 1.4; color: var(--quiet); } .pic .credit a { color: inherit; }
+.advice > li { margin-bottom: .7em; }
